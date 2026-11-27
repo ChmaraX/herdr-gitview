@@ -94,10 +94,11 @@ of it out and brings back the stock Changes panel.
   `g`/`G` first and last; `r` refresh; `?` all keys. Chords with cmd, ctrl
   or alt are left to the app.
 - **Diff pane keys**: `j`/`k`, page keys, `g`/`G`, the wheel and clicks move
-  the cursor; `v` or a drag selects; `a` writes a note on the selection;
-  `s`/`u`/`x` act on the shown file; `J`/`K` the next or previous file (the
-  list follows); `m` Diff or Preview; `enter` the editor at the cursor's
-  line; `esc` clears the selection.
+  the cursor; `v` or a drag selects; `a` writes a note on the selection; on
+  a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the
+  shown file; `J`/`K` the next or previous file (the list follows); `m` Diff
+  or Preview; `enter` the editor at the cursor's line; `esc` clears the
+  selection.
 - **Vim motions** (opt-in, `vim.js`): `V` or a `[V] vim off/on` switch in
   the diff pane's footer (shared `gitview.vim`, off by default) adds counts (`5j`), `gg`,
   `42G` / `:42`, `]c` / `[c`, `ctrl-d` / `ctrl-u`, `zz` / `zt` / `zb`,
