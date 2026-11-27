@@ -50,8 +50,9 @@ line you're on. You never leave Herdr.
   branch you actually branched off ([Branch scope](TUI.md#branch-scope)).
 - **Review notes to any agent** - select diff lines, write a note under them,
   and send the batch into the input of any agent in Herdr. It types, without
-  the clipboard; you decide when to press enter. Notes work on a commit's
-  diff from History too: the agent hears which commit.
+  the clipboard; you decide when to press enter. Notes work on "vs base"
+  and on a commit's diff from History too: the agent hears which revision
+  the line numbers count.
 - **A tab of its own** - `cmd-g` opens gitview in a tab for the repo you're
   in: the diff on the left, the list on the right.
 - **Remote spaces** - in a space on another machine, git runs there.
@@ -153,8 +154,8 @@ these apply: `editor`, `base`, `context_lines`, `show_untracked` and
 - **nvim is the editor gitview knows** - with herdr-nvim's nvim or your own
   nvim, gitview checks for unsaved changes and closes it for you. Other
   editors open the file too; you close them yourself.
-- **Notes on commits are the app's** - in the TUI plugin, notes attach to
-  working-tree changes only.
+- **Notes on "vs base" and commits are the app's** - in the TUI plugin,
+  notes attach to staged and unstaged changes only.
 - **herdr-nvim on remote spaces** - in a space on another machine, Enter
   starts a plain editor there instead.
 

@@ -22,7 +22,7 @@ import { Tracer, run } from "./telemetry.js";
 import { gv, message } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, relativeOn, removeNotes, setCursor, setPreviewOff, setVim, takesNotes, viewIn, vimOn } from "./shared.js";
+import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, relativeOn, removeNotes, setCursor, setPreviewOff, setVim, viewIn, vimOn } from "./shared.js";
 import { diffPane } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, keyEvent, keyName, takeKeyboard } from "./modkit.js";
 import { panePlacement } from "./placement.js";
@@ -485,11 +485,11 @@ export default class GitDiff extends View {
     const v = this.view;
     if (!v) return;
     if (this.inPreview()) return this.flash.set("notes work in Diff: m switches");
-    if (!takesNotes(v)) return this.flash.set("notes work on staged/unstaged changes or historical commits");
     const [a, b] = this.selection() ?? [this.cursor, this.cursor];
     const range = diffs.noteRange(this.diff, a, b);
     if (!range) return this.flash.set("select some code to note (v or drag)");
-    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, ...range, after: b };
+    // Where it's written: which revision its lines count (shared.js linesOf).
+    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, base: v.base ?? null, ...range, after: b };
     this.composer.set_value("");
     this.composer.focus();
     this.pendingReveal = { row: b, margin: diffs.COMPOSER + 8, after: true };
