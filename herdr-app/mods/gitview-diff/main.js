@@ -760,10 +760,10 @@ export default class GitDiff extends View {
         cx.notify();
       })
       .on_key_down((e, cx) => {
-        const said = this.flash.at;
+        const mark = this.flash.mark();
         if (!this.key(e, cx)) return;
         this.tr.line("input", { key: e.key, shift: Boolean(e.modifiers?.shift), file: this.view?.path ?? null, cursor: this.cursor });
-        if (this.flash.at === said) this.flash.clear(); // the key's own message stays
+        this.flash.clearOlder(mark);
         cx.stop_propagation();
         cx.notify();
       })
