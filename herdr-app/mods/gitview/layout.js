@@ -30,11 +30,11 @@ export function herdrNvimPanes(tab) {
 // (`isNew`; a mod's terminal.open and pane.split don't say which pane they
 // made), the two swap, then `close` closes old. Closing a pane gives its
 // room to the pane on its left, which after the swap is the new pane, not
-// the pane left of both (the user's terminal). Not listed within a second:
-// old closes where it is. `close` may find old gone already (an editor that
-// quit by itself).
+// the pane left of both (the user's terminal). Not listed within a second,
+// or no `cx` to wait with: old closes where it is. `close` may be async (an
+// editor quit first, its pane going by itself) and may find old gone.
 export async function takePlace(old, isNew, close, cx) {
-  for (let i = 0; i < 40 && !panes().some(isNew); i++) await cx.sleep(25);
+  for (let i = 0; cx && i < 40 && !panes().some(isNew); i++) await cx.sleep(25);
   const added = panes().find(isNew);
   try {
     if (added && panes().some((p) => p.pane === old)) run("pane.swap", { pane: old, target: added.pane });
@@ -42,7 +42,7 @@ export async function takePlace(old, isNew, close, cx) {
     // old went meanwhile: nothing to swap (traced)
   }
   try {
-    close();
+    await close();
   } catch {
     // already gone (traced)
   }

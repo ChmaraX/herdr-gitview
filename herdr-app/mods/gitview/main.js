@@ -406,13 +406,17 @@ export default class GitList extends View {
           if (state === "dirty") return notify({ title: "gitview", body: "editor has unsaved changes — stays open", level: "info" });
           if (state === "clean") {
             if (rec?.editor) setHandoff(tab, null);
-            await quitEditor(ed, "qa");
-            // In the diff's place: the diff takes it back in one turn.
+            // In the diff's place: the diff splits off the editor's pane and
+            // takes its slot before the editor quits (its pane goes with it:
+            // that room must go to the diff, not to the pane left of both).
             const p = panes().find((p) => p.tab === tab && p.terminal === ed.terminal);
             const row = this.list()?.row();
             if (p && this.tab() === tab && row?.kind === "file" && this.place.opensDiffPane) {
-              this.replaceWithDiff(tab, p.pane, () => run("pane.close", { pane: p.pane }), cx);
-            }
+              this.replaceWithDiff(tab, p.pane, async () => {
+                await quitEditor(ed, "qa");
+                if (panes().some((x) => x.pane === p.pane)) run("pane.close", { pane: p.pane });
+              }, cx);
+            } else await quitEditor(ed, "qa");
             // That nvim gone (not a new one Enter in the diff pane started
             // meanwhile: its record stays).
             const mine = () => editorIn(tab)?.terminal === ed.terminal;
@@ -672,7 +676,7 @@ export default class GitList extends View {
   // widening, then narrowing again). Then the list keeps the keys, as
   // ensurePane does. A split that didn't take: ensurePane.
   replaceWithDiff(tab, pane, close, cx) {
-    if (diffPane(tab)) return close();
+    if (diffPane(tab)) return void takePlace(pane, () => false, close); // nothing to swap: close only
     this.opening = { tab, at: Date.now() };
     run("pane.split", { direction: "right", pane, mod: "gitview-diff", props: { tab } });
     cx.spawn(async (cx) => {

@@ -132,11 +132,7 @@ export async function openNvim(o) {
     if (pane) run("pane.focus", { pane: pane.pane });
     const had = new Set(panes().map((p) => p.pane));
     run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
-    if (replace) {
-      const close = () => run("pane.close", { pane: pane.pane });
-      if (o.cx) await takePlace(pane.pane, (p) => p.tab === o.tab && p.terminal && !had.has(p.pane), close, o.cx);
-      else close();
-    }
+    if (replace) await takePlace(pane.pane, (p) => p.tab === o.tab && p.terminal && !had.has(p.pane), () => run("pane.close", { pane: pane.pane }), o.cx);
     // Its terminal, once listed (the list's looks find it too, when this copy
     // went with the diff pane).
     for (let i = 0; o.tab && o.cx && i < 30 && !liveEditor(o.tab)?.terminal; i++) await o.cx.sleep(100);
