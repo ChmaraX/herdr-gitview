@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# side: app
 # Scene: two staged files in the Changes panel, one whose name is a git glob (a
 # Next.js `app/[slug]/page.tsx` route). Click it (the diff pane shows it), then
 # unstage it with its row's −. Only it leaves "Staged changes"; its sibling

@@ -53,9 +53,16 @@ types, CI), say how it was checked.
 ## Making the before/after
 One scene, run twice with `box scene` ([tests/box/README.md](../../../tests/box/README.md), "The scene"): on `main`
 it must fail on the bug's `FAIL` line, on your branch it must pass. Write the scene outside the worktree (it's
-proof, not part of the PR), with `setup`, `play`, `check` and `crop`;
-[tests/box/scenes/unstage-one-file.sh](../../../tests/box/scenes/unstage-one-file.sh) is the example. Commit first:
-the box copies the committed state.
+proof, not part of the PR), with `setup`, `play`, `check` and `crop`. Commit first: the box copies the committed
+state.
+
+Its first lines name its side, where the user meets the change (`tests/box/box sides`):
+- `# side: app`: the Herdr app's Changes panel (`herdr-app/mods/`). `play` clicks and types with `app <verb>`.
+  Example: [unstage-one-file.sh](../../../tests/box/scenes/unstage-one-file.sh).
+- `# side: tui`: the herdr TUI plugin (`src/list/`, `src/preview/`, `src/orchestrate.rs`). `play` prints VHS
+  keys; `check` reads `$SCENE_SCREEN` and `tui read`. Example:
+  [branch-scope-untracked.sh](../../../tests/box/scenes/branch-scope-untracked.sh).
+- A change in the shared engine (`src/git.rs`, `src/remote.rs`) shows on both: use the side the issue names.
 
 ```sh
 tests/box/box build                                     # once, and after Cargo.lock changes on main
@@ -81,5 +88,8 @@ gh pr create --title "fix(gitview): …" --body-file body.md \
 ```
 
 If some uploads fail, `gh` exits non-zero but keeps the ones that worked: attach the missing ones again.
+
+The `tui` side films a terminal, but it is the product's own UI (the herdr TUI with gitview), not a terminal
+running scripts.
 
 No Docker: on macOS, `herdr-app/e2e/run.sh` drives a private, hidden app and saves screenshots (trusted code only).
