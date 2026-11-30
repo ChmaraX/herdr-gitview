@@ -78,7 +78,7 @@ export function logMove(v, delta) {
 export function openCommit(v, c, cx, target = null) {
   const where = v.work?.where;
   if (!c || !where) return;
-  return v.loads.run(cx, "commit-files", async (cx) => {
+  v.loads.run(cx, "commit-files", async (cx) => {
     const r = await gv(["commit-files", "--repo", where.root, "--root", "--sha", c.sha, ...onArgs(where.on)]);
     const list = new FileList({ sections: [{ id: "commit", title: "", cached: false, files: r.files ?? [] }] },
       { ...where, base: null, commit: c.sha, short: c.short, subject: c.subject });

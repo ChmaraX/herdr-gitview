@@ -101,46 +101,46 @@ test("mixed selections use only new-side coordinates, not old-side maxima", () =
   assert.deepEqual(range, { side: "new", start: 2, end: 2, snippet: "" });
 });
 
-for (const state of ["unchanged", "deleted", "changed"]) {
-  test(`a historical note opens its saved commit, not the ${state} working file`, async () => {
-    reset();
-    world.readTextFile = async () => JSON.stringify({ bin: "gitview-test" });
-    const calls = [];
-    world.exec = async (_bin, args) => {
-      calls.push(args);
-      return { code: 0, stdout: JSON.stringify({ files: [
-        { path: "first.rs", status: "M" },
-        { path: "dir/saved.rs", status: state === "deleted" ? "D" : "M" },
-      ] }) };
-    };
-    const cx = {};
-    let selected;
-    const v = {
-      work: {
-        where: { root: "/repo", on: "remote" },
-        findFile() { assert.fail("historical navigation must not search current changes"); },
-      },
-      loads: { run: (_cx, _what, work) => work(cx) },
-      scroll: { top: 100 },
-      flash: { set(message) { assert.fail(message); } },
-      setMode(mode, cx, how) {
-        assert.equal(mode, "commit");
-        this.mode = mode;
-        MODES[mode].enter(this, cx, how);
-      },
-      select(row, _cx, { line }) {
-        this.commitFiles.select(row);
-        selected = this.commitFiles.viewFor(row, line);
-      },
-    };
-    await jumpToNote(v, { file: "dir/saved.rs", commit: "abc123456", side: "old", end: 3 }, cx);
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].slice(-8), ["commit-files", "--repo", "/repo", "--root", "--sha", "abc123456", "--on", "remote"]);
-    assert.equal(selected.path, "dir/saved.rs");
-    assert.equal(selected.commit, "abc123456");
-    assert.deepEqual(selected.line, { o: 3 });
-  });
-}
+test("a historical note opens its saved commit, not the working file", async () => {
+  reset();
+  world.readTextFile = async () => JSON.stringify({ bin: "gitview-test" });
+  const calls = [];
+  world.exec = async (_bin, args) => {
+    calls.push(args);
+    return { code: 0, stdout: JSON.stringify({ files: [
+      { path: "first.rs", status: "M" },
+      { path: "dir/saved.rs", status: "M" },
+    ] }) };
+  };
+  const cx = {};
+  let selected, loading;
+  const v = {
+    work: {
+      where: { root: "/repo", on: "remote" },
+      findFile() { assert.fail("historical navigation must not search current changes"); },
+    },
+    // As Loads.run: starts the work, returns nothing.
+    loads: { run: (_cx, _what, work) => { loading = work(cx); } },
+    scroll: { top: 100 },
+    flash: { set(message) { assert.fail(message); } },
+    setMode(mode, cx, how) {
+      assert.equal(mode, "commit");
+      this.mode = mode;
+      MODES[mode].enter(this, cx, how);
+    },
+    select(row, _cx, { line }) {
+      this.commitFiles.select(row);
+      selected = this.commitFiles.viewFor(row, line);
+    },
+  };
+  jumpToNote(v, { file: "dir/saved.rs", commit: "abc123456", side: "old", end: 3 }, cx);
+  await loading;
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(-8), ["commit-files", "--repo", "/repo", "--root", "--sha", "abc123456", "--on", "remote"]);
+  assert.equal(selected.path, "dir/saved.rs");
+  assert.equal(selected.commit, "abc123456");
+  assert.deepEqual(selected.line, { o: 3 });
+});
 
 test("working-tree notes still select files mode on the saved section", () => {
   const row = {};

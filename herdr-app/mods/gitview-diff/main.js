@@ -20,7 +20,7 @@ import { Tracer, run } from "./telemetry.js";
 import { gv, message } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, removeNotes, setCursor, setPreviewOff, viewIn } from "./shared.js";
+import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, removeNotes, setCursor, setPreviewOff, takesNotes, viewIn } from "./shared.js";
 import { diffPane } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, keyEvent, keyName, takeKeyboard } from "./modkit.js";
 import { panePlacement } from "./placement.js";
@@ -66,7 +66,6 @@ const KEYS = [
   { caps: ["?"], label: "all keys", on: { "?": (v) => toggleKeys("gitview: the diff pane", [{ title: "Diff pane", table: KEYS }], v) } },
 ];
 const NOTE_KEYS = [{ caps: ["enter"], label: "save the note", rank: 1, on: {} }, { caps: ["escape"], label: "cancel", rank: 2, on: {} }];
-
 
 export default class GitDiff extends View {
   init(_props, cx) {
@@ -309,14 +308,18 @@ export default class GitDiff extends View {
     return r ? (r.n ? { n: r.n } : r.o ? { o: r.o } : null) : null;
   }
 
-  // The row of that line in the diff now; a line that went: the nearest.
+  // The row of that line in the diff now (on its side: new or old); a
+  // line that went: the nearest on that side.
   rowOf(key) {
     if (!key) return -1;
+    const side = key.n ? "n" : "o";
+    const want = key[side];
+    if (!want) return -1;
     const rows = this.diff.rows;
-    const exact = rows.findIndex((r) => (key.n ? r.n === key.n : r.o === key.o));
-    if (exact >= 0 || !key.n) return exact;
+    const exact = rows.findIndex((r) => r[side] === want);
+    if (exact >= 0) return exact;
     let best = -1;
-    rows.forEach((r, i) => { if (r.n && (best < 0 || Math.abs(r.n - key.n) < Math.abs(rows[best].n - key.n))) best = i; });
+    rows.forEach((r, i) => { if (r[side] && (best < 0 || Math.abs(r[side] - want) < Math.abs(rows[best][side] - want))) best = i; });
     return best;
   }
 
@@ -474,7 +477,7 @@ export default class GitDiff extends View {
     const v = this.view;
     if (!v) return;
     if (this.inPreview()) return this.flash.set("notes work in Diff: m switches");
-    if (!v.commit && v.section === "branch") return this.flash.set("notes work on staged/unstaged changes or historical commits");
+    if (!takesNotes(v)) return this.flash.set("notes work on staged/unstaged changes or historical commits");
     const [a, b] = this.selection() ?? [this.cursor, this.cursor];
     const range = diffs.noteRange(this.diff, a, b);
     if (!range) return this.flash.set("select some code to note (v or drag)");
@@ -487,7 +490,10 @@ export default class GitDiff extends View {
   saveNote(value, cx) {
     const text = String(value ?? "").trim();
     const p = this.pendingNote;
-    if (p && text) addNote(this.notesKey(), { file: p.file, section: p.section, cached: p.cached, commit: p.commit, side: p.side, start: p.start, end: p.end, snippet: p.snippet, text });
+    if (p && text) {
+      const { after, ...note } = p; // `after`: where the composer showed
+      addNote(this.notesKey(), { ...note, text });
+    }
     this.pendingNote = null;
     this.anchor = null;
     this.focusHere(cx);

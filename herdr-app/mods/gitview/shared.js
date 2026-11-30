@@ -225,9 +225,13 @@ export function notesOf(key) {
   return (shared("gitview.notes") ?? {})[key] ?? [];
 }
 
+// A view takes notes: the working tree's staged or unstaged diff, or a
+// commit's (not the branch's "vs base" diff).
+export const takesNotes = (view) => Boolean(view) && (Boolean(view.commit) || view.section !== "branch");
+
 // A historical note belongs to one revision, independently of the index.
 export function notesForView(key, view) {
-  if (!view || (!view.commit && view.section === "branch")) return [];
+  if (!takesNotes(view)) return [];
   return notesOf(key).filter((n) => n.file === view.path &&
     (n.commit ?? null) === (view.commit ?? null) &&
     (view.commit || Boolean(n.cached) === Boolean(view.cached)));
