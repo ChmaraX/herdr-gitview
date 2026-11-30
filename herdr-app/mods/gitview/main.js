@@ -19,7 +19,7 @@ import { endTerminal, gv, labelled, message, onArgs } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
 import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
-import { diffPane, panelDiffPanes, panelState, herdrNvimPanes } from "./layout.js";
+import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, watch } from "./modkit.js";
 import { listPlacement } from "./placement.js";
 import { staleWhy } from "./notice.js";
@@ -665,18 +665,18 @@ export default class GitList extends View {
     });
   }
 
-  // The diff pane in nvim's place, in one turn: split off nvim's pane (the
-  // new pane is in its column, full height), then close it, so the layout
-  // changes once, with no moment where neither shows (the terminals
-  // widening, then narrowing again) or both squeeze. Then the list keeps
-  // the keys, as ensurePane does. A split that didn't take: ensurePane.
+  // The diff pane in nvim's place: split off nvim's pane (the new pane is
+  // in its column, full height), then it takes nvim's slot and nvim's pane
+  // closes (takePlace: its width goes to the diff pane, not to the pane
+  // left of it), with no moment where neither shows (the terminals
+  // widening, then narrowing again). Then the list keeps the keys, as
+  // ensurePane does. A split that didn't take: ensurePane.
   replaceWithDiff(tab, pane, close, cx) {
     if (diffPane(tab)) return close();
     this.opening = { tab, at: Date.now() };
     run("pane.split", { direction: "right", pane, mod: "gitview-diff", props: { tab } });
-    close();
     cx.spawn(async (cx) => {
-      for (let i = 0; i < 40 && !diffPane(tab); i++) await cx.sleep(25);
+      await takePlace(pane, (p) => p.tab === tab && p.mod === "gitview-diff", close, cx);
       this.opening = null;
       if (diffPane(tab)) this.focusList(cx);
       else if (this.tab() === tab) this.ensurePane(tab, cx);

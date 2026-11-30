@@ -4,6 +4,7 @@
 
 import { focused, layout, panes, spaces, terminals } from "herdr";
 import { isOwnTab, machineOf } from "./shared.js";
+import { run } from "./telemetry.js";
 
 // The tab's diff pane, if it has one.
 export function diffPane(tab) {
@@ -23,6 +24,28 @@ export function panelDiffPanes() {
 export function herdrNvimPanes(tab) {
   const nvims = new Set(terminals().filter((t) => t.state === "live" && t.labels?.["herdr-nvim.sidebar"] === tab).map((t) => t.address));
   return panes().filter((p) => p.tab === tab && ((p.terminal && nvims.has(p.terminal)) || (!p.terminal && p.mod === "herdr-nvim")));
+}
+
+// A pane just opened beside `old` takes old's place: once the app lists it
+// (`isNew`; a mod's terminal.open and pane.split don't say which pane they
+// made), the two swap, then `close` closes old. Closing a pane gives its
+// room to the pane on its left, which after the swap is the new pane, not
+// the pane left of both (the user's terminal). Not listed within a second:
+// old closes where it is. `close` may find old gone already (an editor that
+// quit by itself).
+export async function takePlace(old, isNew, close, cx) {
+  for (let i = 0; i < 40 && !panes().some(isNew); i++) await cx.sleep(25);
+  const added = panes().find(isNew);
+  try {
+    if (added && panes().some((p) => p.pane === old)) run("pane.swap", { pane: old, target: added.pane });
+  } catch {
+    // old went meanwhile: nothing to swap (traced)
+  }
+  try {
+    close();
+  } catch {
+    // already gone (traced)
+  }
 }
 
 // The layout path to the block whose mod is `name` (not a floating one).
