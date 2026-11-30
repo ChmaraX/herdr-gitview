@@ -62,7 +62,8 @@ export function noteRow(n, i, ctx) {
         .flex_1()
         .min_w(0)
         .gap(2)
-        .child(h_flex().min_w(0).child(pathLabel(t, n.file, { size: 12, grow: false })).child(div().flex_none().text_size(12).text_color(t.accent).child(`:${noteLines(n)}`)))
+        .child(h_flex().min_w(0).child(pathLabel(t, n.file, { size: 12, grow: false })).child(div().flex_none().text_size(12).text_color(t.accent).child(`:${noteLines(n)}`))
+          .when(Boolean(n.commit), (e) => e.child(div().flex_none().pl(6).text_size(11).font_family("JetBrains Mono").text_color(t.dim).child(`@${n.commit?.slice(0, 7)}`))))
         .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(n.text.split("\n")[0])),
     )
     .when(tools, (e) => e.child(iconButton(t, `note-del-${n.id}`, "x", "Delete note (d)", (cx) => ctx.onDelete(n, cx))));

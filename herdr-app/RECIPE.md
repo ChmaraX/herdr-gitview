@@ -55,8 +55,10 @@ of it out and brings back the stock Changes panel.
   them for 5s. The commit row and the footer stay at the panel's bottom,
   also when the list is empty or loading.
 - **History** (`l`): commits with subject, refs, short sha, age and author;
-  a commit opens its files. **Notes** (`n`): each note's `file:lines` and
-  first line.
+  a commit opens its files, and a note can be written on their diff (kept
+  with the commit's sha, shown only on that commit's diff). **Notes** (`n`):
+  each note's `file:lines` and first line; opening one on a commit opens
+  that commit's file again at the note.
 - **The diff pane**, full height at the tab's right edge, just left of the
   panel: a header (status, path, `+a −d`, a scope tag: `staged`,
   `uncommitted`, `vs <base>` or `commit <sha>`, ×) and the diff in the

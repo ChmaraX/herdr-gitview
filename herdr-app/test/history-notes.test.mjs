@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { default: GitDiff } = await import("../mods/gitview-diff/main.js");
 const { notesForView } = await import("../mods/gitview/shared.js");
-const { noteForAgent } = await import("../mods/gitview/actions.js");
+const { sendNotes } = await import("../mods/gitview/actions.js");
 const { displayRows, noteRange } = await import("../mods/gitview-diff/diffview.js");
 const { jumpToNote } = await import("../mods/gitview/notesview.js");
 const { MODES } = await import("../mods/gitview/modes.js");
@@ -27,8 +27,25 @@ test("historical questions retain their revision and selected snippet", () => {
   assert.equal(note.start, 12);
   assert.equal(note.side, "new");
   assert.equal(note.snippet, "+new code\n");
-  assert.match(noteForAgent(note).text, /commit abc123/);
-  assert.match(noteForAgent(note).text, /Why this change\?/);
+});
+
+test("sending hands the engine each note's commit and line side, not our id or section", async () => {
+  reset();
+  world.shared["gitview.notes"] = { ":/repo": [
+    { id: "x1", file: "a.rs", section: "commit", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
+    { id: "x2", file: "b.rs", section: "changes", start: 1, end: 1, snippet: "", text: "ok" },
+  ] };
+  world.readTextFile = async () => JSON.stringify({ bin: "gitview-test" });
+  let sent;
+  world.exec = async (_bin, args) => {
+    sent = JSON.parse(args.at(-1));
+    return { code: 0, stdout: JSON.stringify({ message: "m" }) };
+  };
+  assert.equal(await sendNotes(":/repo", null), true);
+  assert.deepEqual(sent, [
+    { file: "a.rs", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
+    { file: "b.rs", cached: false, start: 1, end: 1, snippet: "", text: "ok" },
+  ]);
 });
 
 test("notes stay on their commit and working-tree side", () => {
@@ -45,10 +62,6 @@ test("notes stay on their commit and working-tree side", () => {
   assert.deepEqual(texts({}), ["unstaged"]);
   assert.deepEqual(texts({ cached: true }), ["staged"]);
   assert.deepEqual(texts({ section: "branch" }), []);
-});
-
-test("ordinary questions retain their existing message", () => {
-  assert.equal(noteForAgent({ file: "a", text: "Why?" }).text, "Why?");
 });
 
 for (const deletedFile of [true, false]) {

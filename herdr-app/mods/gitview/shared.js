@@ -26,8 +26,12 @@
 // - "gitview.discards": {<token>: {mod, at, payload}}: discards waiting on
 //   the confirm dialog (actions.js), for whichever copy hears its Confirm.
 // - "gitview.notes": {"<machine or ''>:<repo root>": [note]}: review notes,
-//   kept until sent. A note is {id, file, section, cached, start, end,
-//   text, snippet}; `cached`: written on the staged diff.
+//   kept until sent. A note is {id, file, section, cached, commit, side,
+//   start, end, text, snippet}; `cached`: written on the staged diff;
+//   `commit`: the sha of the commit whose diff it was written on (History),
+//   null on the working tree's; `side`: "old" when start-end are the old
+//   file's line numbers (only deleted lines selected), else "new" (or
+//   absent, older notes).
 // - "gitview.changed": {"<machine or ''>:<repo root>": {at, prev, paths}}: a
 //   folder watch saw the repo change; `paths`: the batch's repo-relative
 //   paths that matter (at most 50), or "all"; `prev`: the stamp before. With
