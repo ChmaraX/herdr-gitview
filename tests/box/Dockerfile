@@ -1,7 +1,7 @@
-# The herdr-gitview test box: the real Herdr app (the official Linux release)
-# and herdr-core on a virtual X display, offline, with the Rust toolchain and
-# every crate of Cargo.lock already built, git, nvim and Node (the mods' unit
-# tests). Nothing in it reaches the person's screen, keyboard, pointer or
+# The herdr-gitview test box: its two sides, the real Herdr app (the official
+# Linux release) and herdr-core on a virtual X display, and the herdr TUI filmed
+# by VHS; offline, with the Rust toolchain and every crate of Cargo.lock already
+# built, git, nvim and Node (the mods' unit tests). Nothing in it reaches the person's screen, keyboard, pointer or
 # files; a worktree is mounted read-only and copied in. See tests/box/README.md.
 #
 # Build with `tests/box/box build`: it passes the repo as the `src` context
@@ -56,7 +56,23 @@ RUN cd /home/box/src && mkdir -p src examples && echo 'fn main() {}' >src/main.r
  && cargo build --release --locked && cargo test --locked --no-run && cargo clippy --locked --all-targets \
  && rm -rf /cargo-target/*/herdr-gitview* /cargo-target/*/deps/*herdr_gitview* /cargo-target/*/.fingerprint/herdr-gitview-* \
       /cargo-target/*/examples /home/box/src && du -sh /cargo-target /usr/local/cargo/registry
+# The TUI side: the herdr TUI (herdr-nvim's box pins the same release) and VHS, which types into
+# a real terminal (ttyd + headless Chromium) and films it. Late, so the slow layers above stay.
 USER root
+ARG HERDR=0.9.3
+ARG TTYD=1.7.7
+ARG VHS=0.12.1
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-jetbrains-mono \
+    && rm -rf /var/lib/apt/lists/* \
+    && set -e; arch=$(uname -m); case $arch in aarch64) t=aarch64 v=arm64 ;; x86_64) t=x86_64 v=x86_64 ;; *) exit 1 ;; esac; \
+    curl -fsSL -o /usr/local/bin/herdr "https://github.com/herdrdev/herdr/releases/download/v${HERDR}/herdr-linux-${t}"; \
+    curl -fsSL -o /usr/local/bin/ttyd "https://github.com/tsl0922/ttyd/releases/download/${TTYD}/ttyd.${t}"; \
+    curl -fsSL "https://github.com/charmbracelet/vhs/releases/download/v${VHS}/vhs_${VHS}_Linux_${v}.tar.gz" | tar xz -C /tmp; \
+    install -m755 /tmp/vhs_*/vhs /usr/local/bin/vhs; rm -rf /tmp/vhs_*; chmod +x /usr/local/bin/herdr /usr/local/bin/ttyd; \
+    herdr --version; ttyd --version; vhs --version
+ENV VHS_NO_SANDBOX=true
+# A plain prompt in the TUI's shell panes (what a TUI scene's clip shows, and what it waits for).
+RUN printf "export PS1='\\\\w \\$ '\n" >>/home/box/.bashrc
 COPY image/ /opt/box/
 RUN chmod +x /opt/box/*.sh /opt/box/*.py
 USER box

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# box: the herdr-gitview test box. The real Herdr app (Linux release) and
-# herdr-core with gitview installed from the worktree, on a private virtual
-# display, plus the Rust toolchain with every crate prebuilt, in a Docker
+# box: the herdr-gitview test box. Its two sides: the real Herdr app (Linux
+# release) and herdr-core with gitview installed from the worktree, on a private
+# virtual display (app), and the herdr TUI with gitview linked as a plugin,
+# filmed by VHS (tui); plus the Rust toolchain with every crate prebuilt, in a Docker
 # container: no network, no credentials, the worktree read-only. It never
 # touches the person's screen, focus, keyboard or pointer, and it is where
 # code from someone else's PR runs. See tests/box/README.md.
@@ -24,31 +25,36 @@ info() { printf 'box: %s\n' "$*" >&2; }
 
 usage() {
   cat <<'EOF'
-box: the herdr-gitview test box (Docker). The real Herdr app + herdr-core with
-gitview, on a private display, and Rust with every crate prebuilt; offline, the
-worktree read-only.
+box: the herdr-gitview test box (Docker). Two sides: the real Herdr app +
+herdr-core with gitview, on a private display (app), and the herdr TUI with
+gitview's plugin, filmed by VHS (tui); Rust with every crate prebuilt; offline,
+the worktree read-only.
 
-  box build [--no-cache]            build the image (the Dockerfile's pinned app, core, Rust)
+  box build [--no-cache]            build the image (the Dockerfile's pinned app, core, herdr, Rust)
+  box sides                         the sides a scene can start, one per line: app, tui
   box up <item> <worktree>          start box <item> with <worktree> (read-only), copy it in
   box sync <item>                   copy the worktree in again (after new commits)
   box test <item> [filter]          cargo test + the mods' node tests; a failure: ✖ <name> (<time>)
   box typecheck <item>              what CI checks first: cargo fmt --check, clippy -D warnings
   box scene <item> <scene.sh> --run <name> [--replace] [--allow-dirty] [--seconds N]
-                                    a fresh app with the worktree's gitview: the scene's setup,
-                                    play (filmed), check; prints `scene: <dir> (exit N)`
+                                    a fresh copy of the scene's side (its `# side: app|tui` line)
+                                    with the worktree's gitview: the scene's setup, play
+                                    (filmed), check; prints `scene: <dir> (exit N)`
   box exec <item> -- <cmd...>       a command in the box, in the snapshot (~/src)
   box ls | box versions [item]      the boxes | the versions in the image
   box down <item> | --all           remove the box (proof stays)
 
 Exit 75: the box is busy with another run (nothing changed). Scene exit: 0 the
-check passed, 1 its FAIL, 3 the run broke (build, app, setup or play).
+check passed, 1 its FAIL, 2 the scene names no side, 3 the run broke (build,
+start, setup or play).
 
 <item>: a short id like pr-33 or issue-28 ([a-z0-9][a-z0-9._-]*). <name>: one or two
 such names, a/b. Proof: $BOX_PROOF_DIR (default ~/.cache/herdr-gitview-box)/<item>/<name>/:
 .worktree-rev, versions.txt, scene.sh, and box/ (run.log, clip.mp4, the shots).
 --run before|after refuse a dirty worktree (--allow-dirty keeps the diff) and an
-existing run dir (--replace). Inside the box a scene drives the app with `app <verb>`
-(`box exec <item> -- app help`).
+existing run dir (--replace). Inside the box an app scene drives the app with `app <verb>`
+(`box exec <item> -- app help`); a TUI scene's play prints VHS keys and its check reads
+the TUI with `tui <verb>` (`box exec <item> -- tui help`).
 EOF
 }
 
@@ -63,6 +69,14 @@ check_run() { # one or two plain names, a or a/b: never .., never an absolute pa
   IFS=/ read -r a b <<<"$1"
   [[ "$a" =~ $NAME_RE && "$a" != *..* ]] && { [ -z "$b" ] || [[ "$b" =~ $NAME_RE && "$b" != *..* && "$1" != */*/* ]]; } ||
     die "bad run name '$1' (one or two names: before, each/basic)"
+}
+SIDES="app tui"
+# The side a scene names in its `# side: <side>` line; none, or one the box hasn't, is exit 2.
+side_of() {
+  local s
+  s=$(sed -n 's/^# *side: *\([a-z]*\) *$/\1/p' "$1" | head -1)
+  [[ " $SIDES " == *" $s "* && -n "$s" ]] || { echo "scene: name the side (# side: ${SIDES// /|})" >&2; exit 2; }
+  echo "$s"
 }
 cname() { echo "herdr-gitview-box-$1"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$(cname "$1")" 2>/dev/null)" = true ]; }
@@ -108,7 +122,8 @@ cmd_up() {
   check_item "$item"; [ -n "$wt" ] && [[ "$wt" != --* ]] || die "usage: box up <item> <worktree>"
   [ -d "$wt" ] || die "no worktree $wt"
   wt=$(cd "$wt" && pwd)
-  [ -f "$wt/Cargo.toml" ] && [ -d "$wt/herdr-app/mods" ] || die "$wt isn't a herdr-gitview checkout"
+  # A checkout from before the app side (herdr-app/) still has the TUI side's manifest.
+  [ -f "$wt/Cargo.toml" ] && { [ -d "$wt/herdr-app/mods" ] || [ -f "$wt/herdr-plugin.toml" ]; } || die "$wt isn't a herdr-gitview checkout"
   need_docker
   if docker inspect "$(cname "$item")" >/dev/null 2>&1; then
     [ "$(worktree_of "$item")" = "$wt" ] && running "$item" && { echo "box $item is already up ($wt)"; return 0; }
@@ -174,9 +189,9 @@ inbox() {
   return $rc
 }
 
-scene_in_box() { # <item> <worktree> <run> <rev> <secs>
+scene_in_box() { # <item> <worktree> <run> <rev> <side> <secs>
   files_of "$2" | bexec "$1" /opt/box/exclusive.sh display "scene $3" /opt/box/exclusive.sh src "scene $3" \
-    sh -c 'cd /home/box && /opt/box/sync.sh "$1" >&2 && exec /opt/box/scene.sh /tmp/scene.sh /home/box/out "$2" </dev/null' _ "$4" "$5" >&2
+    sh -c 'cd /home/box && /opt/box/sync.sh "$1" >&2 && exec /opt/box/scene.sh /tmp/scene.sh /home/box/out "$2" "$3" </dev/null' _ "$4" "$5" "$6" >&2
 }
 cmd_scene() {
   local item=${1:-} scene=${2:-}; check_item "$item"
@@ -194,6 +209,7 @@ cmd_scene() {
   done
   [ -n "$run" ] || die "--run <name> is required (e.g. before, after)"
   check_run "$run"; [ -f "$scene" ] || die "no scene $scene"
+  local side; side=$(side_of "$scene")
   need_box "$item"
   free_or_busy "$item" display src
   local wt rev dir rc=0
@@ -203,7 +219,7 @@ cmd_scene() {
   docker cp -q "$scene" "$(cname "$item"):/tmp/scene.sh"
   send_bundle "$item" "$wt"
   # A fresh snapshot (sync.sh), then the scene, holding both locks the whole time.
-  inbox "$item" display scene_in_box "$item" "$wt" "$run" "$rev" "$secs" || rc=$?
+  inbox "$item" display scene_in_box "$item" "$wt" "$run" "$rev" "$side" "$secs" || rc=$?
   [ "$rc" -ne 75 ] || exit 75
   pull_out "$item" /home/box/out "$dir"
   echo "scene: $dir (exit $rc)"
@@ -235,11 +251,12 @@ cmd_down() {
 cmd_versions() { # [item]: that box's image, else the default image
   local image=$IMAGE
   if [ -n "${1:-}" ]; then image=$(docker inspect -f '{{.Config.Image}}' "$(cname "$1")" 2>/dev/null) || die "no box $1"; fi
-  docker run --rm --network none --entrypoint sh "$image" -c 'echo "image: '"$image"'"; herdr-app --version; hc --version; rustc --version; nvim --version | head -1; git --version; echo "node $(node --version)"; . /etc/os-release; echo "$PRETTY_NAME $(uname -m)"'
+  docker run --rm --network none --entrypoint sh "$image" -c 'echo "image: '"$image"'"; herdr-app --version; hc --version; herdr --version; vhs --version; rustc --version; nvim --version | head -1; git --version; echo "node $(node --version)"; . /etc/os-release; echo "$PRETTY_NAME $(uname -m)"'
 }
 
 case "${1:-}" in
   build) shift; cmd_build "$@" ;;
+  sides) printf '%s\n' $SIDES ;;
   up) shift; cmd_up "$@" ;;
   sync) shift; cmd_sync "$@" ;;
   test) shift; cmd_test "$@" ;;

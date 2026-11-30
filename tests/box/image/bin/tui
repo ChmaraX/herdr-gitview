@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# tui: the box's herdr TUI with gitview linked as a plugin, and the verbs a TUI
+# scene reads it with. On PATH in the box (scenes call `tui <verb>`).
+#
+# What herdr-nvim's box does (tests/e2e/image/bin/box-start), for this plugin:
+# a private herdr config dir (XDG_CONFIG_HOME, so its server, socket, plugins and
+# logs are this run's only), gitview's plugin root assembled from the repo
+# (herdr-plugin.toml, herdr/run.sh, bin/herdr-gitview built in the box), a
+# herdr server with the plugin linked, and keys for its two actions. The TUI
+# itself is a herdr client that VHS starts in a real terminal (scene.sh), so a
+# scene's `play` drives it with keys.
+#
+# `tui up <repo>` / `tui down`: scene.sh starts and ends it around every scene.
+set -euo pipefail
+DIR=/home/box/tui          # this run's herdr config, plugin root, state; env: what the verbs source
+die() { echo "tui: $*" >&2; exit 1; }
+
+help() {
+  cat <<'EOF'
+tui: the box's herdr TUI with gitview (one per scene; scene.sh starts and ends it)
+
+Before play (setup)
+  tui cwd <dir>                     the folder the TUI's shell is in when play starts
+                                    (gitview finds the repo from it); default ~
+After play (check)
+  tui panes                         every pane: "<pane id> <title>" lines
+  tui pane <title regex>            the id of the first pane whose title matches
+                                    (gitview's are "gitview: files", "gitview: diff")
+  tui read <pane> [source]          a pane's text (herdr pane read; source: visible, recent…)
+  tui until '<shell cond>' [secs]   poll until it holds (default 10 s), else exit 1
+  tui herdr <args...>               herdr on this run's server (pane, tab, workspace, plugin…)
+  tui log [lines]                   the herdr server's log and gitview's debug log
+  $SCENE_SCREEN                     the last filmed frame as text (what the person saw)
+
+Keys in play (VHS): the prefix is Ctrl+B. gitview's actions are bound as
+  prefix+t  chmarax.gitview.toggle-tab   gitview in its own tab
+  prefix+f  chmarax.gitview.toggle       gitview as a sidebar in this tab
+then gitview's own keys in its panes (j/k, w, s, u, x, c, l, Enter…; TUI.md).
+EOF
+}
+
+live() { [ -f "$DIR/env" ]; }
+need_live() { live || die "no TUI (scene.sh starts it; by hand: tui up <repo>)"; . "$DIR/env"; export XDG_CONFIG_HOME; }
+server_up() { herdr status server 2>/dev/null | grep -q '^status: running'; }
+
+up() { # up <repo dir>: a fresh herdr server with gitview linked from <repo dir> (bin built: $GITVIEW_BIN)
+  local repo=${1:?repo dir} p
+  for v in $(env | grep -oE '^HERDR_[A-Z_]+=' | tr -d =); do unset "$v"; done
+  live && die "a TUI is up already (tui down first)"
+  rm -rf "$DIR"; mkdir -p "$DIR"/config/herdr "$DIR"/plugin/bin
+  export XDG_CONFIG_HOME=$DIR/config
+  # The plugin root: herdr reads the manifest's real path for it, so the manifest is a
+  # real file; the launcher runs bin/herdr-gitview (herdr/install.sh would download it).
+  p=$DIR/plugin
+  cp "$repo/herdr-plugin.toml" "$p/"; cp -R "$repo/herdr" "$p/herdr"
+  install -m755 "${GITVIEW_BIN:?}" "$p/bin/herdr-gitview"
+  cat >"$XDG_CONFIG_HOME/herdr/config.toml" <<'TOML'
+onboarding = false
+
+[update]
+version_check = false
+manifest_check = false
+
+[terminal]
+default_shell = "/bin/bash"
+
+[[keys.command]]
+key = "prefix+t"
+type = "plugin_action"
+command = "chmarax.gitview.toggle-tab"
+description = "git view tab"
+
+[[keys.command]]
+key = "prefix+f"
+type = "plugin_action"
+command = "chmarax.gitview.toggle"
+description = "git view sidebar"
+TOML
+  (cd "$HOME" && setsid herdr server >"$DIR/server.out" 2>&1 </dev/null &)
+  for _ in $(seq 100); do server_up && break; sleep 0.1; done
+  server_up || { cat "$DIR/server.out" >&2; die "the herdr server didn't start"; }
+  herdr plugin link "$p" >"$DIR/link.log" 2>&1 || { cat "$DIR/link.log" >&2; die "herdr plugin link failed"; }
+  herdr plugin list 2>&1 | grep -q "chmarax.gitview .*enabled \[local:$p\]" || die "gitview isn't linked: $(herdr plugin list 2>&1)"
+  { echo "export XDG_CONFIG_HOME=$XDG_CONFIG_HOME"; echo "TUI_CWD=$HOME"; } >"$DIR/env"
+  echo "tui up: herdr $(herdr --version | awk '{print $2}'), gitview linked from $p"
+}
+
+down() { # the server, its panes, a client VHS left
+  [ -f "$DIR/env" ] || return 0
+  . "$DIR/env"; export XDG_CONFIG_HOME
+  herdr server stop >/dev/null 2>&1 || true
+  for _ in $(seq 25); do server_up || break; sleep 0.2; done
+  for p in $(pgrep -f '(^|/)herdr( |$)' || true); do
+    tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" && kill "$p" 2>/dev/null || true
+  done
+  rm -f "$DIR/env"
+}
+
+panes() { # "<pane id> <title>" for every pane
+  herdr pane list | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["result"]["panes"]:
+    print(p.get("pane_id") or p.get("id"), p.get("title") or p.get("label") or "")'
+}
+
+verb=${1:-help}; shift || true
+case $verb in
+  help|-h|--help) help ;;
+  up) up "$@" ;;
+  down) down ;;
+  cwd) need_live; d=$(cd "${1:?dir}" && pwd); sed -i '/^TUI_CWD=/d' "$DIR/env"; echo "TUI_CWD=$d" >>"$DIR/env" ;;
+  panes) need_live; panes ;;
+  pane) need_live; panes | awk -v re="${1:?title regex}" '{ id = $1; $1 = ""; sub(/^ /, "") } $0 ~ re { print id; exit }' ;;
+  read) need_live; herdr pane read "${1:?pane}" --source "${2:-visible}" --format text ;;
+  until) need_live; c=${1:?condition}; deadline=$((SECONDS + ${2:-10}))
+    until eval "$c" >/dev/null 2>&1; do [ $SECONDS -lt $deadline ] || exit 1; sleep 0.2; done ;;
+  herdr) need_live; herdr "$@" ;;
+  log) need_live; tail -n "${1:-40}" "$XDG_CONFIG_HOME/herdr/herdr-server.log"; echo "--- gitview debug.log"
+    find "$XDG_CONFIG_HOME" -name debug.log -path '*gitview*' -exec tail -n "${1:-40}" {} \; 2>/dev/null || true ;;
+  *) die "unknown verb $verb (tui help)" ;;
+esac
