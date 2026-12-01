@@ -43,22 +43,8 @@ RUN set -e; arch=$(uname -m); case $arch in aarch64) a=aarch64 n=arm64 ;; x86_64
 # Links the app would open are logged, never opened.
 RUN printf '#!/bin/sh\necho "$*" >> /tmp/opened.log\n' > /usr/local/bin/xdg-open && chmod +x /usr/local/bin/xdg-open
 RUN useradd -m -u 1000 -s /bin/bash box && mkdir -p /cargo-target && chown -R box:box /usr/local/cargo /cargo-target
-ENV CARGO_TARGET_DIR=/cargo-target CARGO_NET_OFFLINE=true
-USER box
-RUN printf '# test box\n' > /home/box/.zshrc && printf '# test box\n' > /home/box/.zprofile \
- && git config --global init.defaultBranch main
-# Every crate of Cargo.lock fetched and built (debug for test and clippy, release for the app's
-# binary) at the path the box builds from (~/src), so a run builds herdr-gitview itself only.
-COPY --from=manifests --chown=box:box /m/Cargo.toml /m/Cargo.lock /home/box/src/
-RUN cd /home/box/src && mkdir -p src examples && echo 'fn main() {}' >src/main.rs && : >src/lib.rs \
- && cp src/main.rs examples/bench_render.rs \
- && CARGO_NET_OFFLINE=false cargo fetch --locked \
- && cargo build --release --locked && cargo test --locked --no-run && cargo clippy --locked --all-targets \
- && rm -rf /cargo-target/*/herdr-gitview* /cargo-target/*/deps/*herdr_gitview* /cargo-target/*/.fingerprint/herdr-gitview-* \
-      /cargo-target/*/examples /home/box/src && du -sh /cargo-target /usr/local/cargo/registry
 # The TUI side: the herdr TUI (herdr-nvim's box pins the same release) and VHS, which types into
-# a real terminal (ttyd + headless Chromium) and films it. Late, so the slow layers above stay.
-USER root
+# a real terminal (ttyd + headless Chromium) and films it.
 ARG HERDR=0.9.3
 ARG TTYD=1.7.7
 ARG VHS=0.12.1
@@ -70,9 +56,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-
     curl -fsSL "https://github.com/charmbracelet/vhs/releases/download/v${VHS}/vhs_${VHS}_Linux_${v}.tar.gz" | tar xz -C /tmp; \
     install -m755 /tmp/vhs_*/vhs /usr/local/bin/vhs; rm -rf /tmp/vhs_*; chmod +x /usr/local/bin/herdr /usr/local/bin/ttyd; \
     herdr --version; ttyd --version; vhs --version
-ENV VHS_NO_SANDBOX=true
-# A plain prompt in the TUI's shell panes (what a TUI scene's clip shows, and what it waits for).
-RUN printf "export PS1='\\\\w \\$ '\n" >>/home/box/.bashrc
+ENV VHS_NO_SANDBOX=true CARGO_TARGET_DIR=/cargo-target CARGO_NET_OFFLINE=true
+USER box
+RUN printf '# test box\n' > /home/box/.zshrc && printf '# test box\n' > /home/box/.zprofile \
+ && git config --global init.defaultBranch main \
+ && printf "export PS1='\\\\w \\$ '\n" >>/home/box/.bashrc
+# Every crate of Cargo.lock fetched and built (debug for test and clippy, release for the app's
+# binary) at the path the box builds from (~/src), so a run builds herdr-gitview itself only.
+# Last of the slow layers: `box up` builds one image per worktree lockfile (deps-<hash>), and a
+# lockfile that differs from main's rebuilds only from here.
+COPY --from=manifests --chown=box:box /m/Cargo.toml /m/Cargo.lock /home/box/src/
+RUN cd /home/box/src && mkdir -p src examples && echo 'fn main() {}' >src/main.rs && : >src/lib.rs \
+ && cp src/main.rs examples/bench_render.rs \
+ && CARGO_NET_OFFLINE=false cargo fetch --locked \
+ && cargo build --release --locked && cargo test --locked --no-run && cargo clippy --locked --all-targets \
+ && rm -rf /cargo-target/*/herdr-gitview* /cargo-target/*/deps/*herdr_gitview* /cargo-target/*/.fingerprint/herdr-gitview-* \
+      /cargo-target/*/examples /home/box/src && du -sh /cargo-target /usr/local/cargo/registry
+USER root
 COPY image/ /opt/box/
 RUN chmod +x /opt/box/*.sh /opt/box/*.py
 USER box
