@@ -117,12 +117,15 @@ The footer shows the keys that work right now; `?` lists them all.
 | `v`, `a` | diff | Select lines, write a note |
 | `p` | list, diff | Send the notes to an agent |
 | `m` | diff | Diff or Preview |
+| `V` | diff | Vim motions on or off (below) |
 | `?` | list, diff | All keys |
 
 ### Vim motions (opt-in)
 
 Press `V` in the diff pane, or click `vim` in its footer, to turn them on
-or off (off by default; the choice is kept). The diff pane then also takes:
+or off (off by default; the choice is kept). They are for the diff pane only:
+the list's keys stay as above. The diff pane then also takes (with them on,
+`g` waits for `gg`):
 
 | Key | What |
 | --- | --- |

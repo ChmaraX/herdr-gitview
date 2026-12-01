@@ -1,6 +1,7 @@
-// Vim motions for the diff pane: an opt-in bundle, off by default. V or the
-// footer's `vim` switch (shared "gitview.vim") turns it on; with it off
-// the pane's keys are exactly KEYS in main.js.
+// Vim motions for the diff pane (only: the list's keys don't change): an
+// opt-in bundle, off by default. V or the footer's `vim` switch (shared
+// "gitview.vim", shared.js) turns it on; with it off the pane's keys are
+// exactly KEYS in main.js.
 //
 // With it on, before KEYS:
 //   5j 5k        a count before j/k/arrows moves that many rows
@@ -15,12 +16,23 @@
 // Rows are the pane's rows (a removed line is a row, a fold is a row): the
 // relative numbers in the gutter are what j/k counts.
 
-import { setShared, shared } from "herdr";
 import { ROW } from "./diffview.js";
+import { relativeOn, setRelative } from "./shared.js";
 
-export const vimOn = () => shared("gitview.vim") === true;
-export const setVim = (on) => setShared("gitview.vim", on);
-export const relativeOn = () => vimOn() && shared("gitview.vim.relative") !== false;
+// The keys card's table for the bundle (keymap.js entries; Vim.key handles
+// the keys, so `on` is empty).
+export const VIM_KEYS = [
+  { caps: ["5j", "5k"], label: "move that many rows", on: {} },
+  { caps: ["gg", "G"], label: "top / bottom", on: {} },
+  { caps: ["42G", ":42"], label: "go to line 42", on: {} },
+  { caps: ["]c", "[c"], label: "next / previous change", on: {} },
+  { caps: ["ctrl-d", "ctrl-u"], label: "half a page", on: {} },
+  { caps: ["zz", "zt", "zb"], label: "line to middle / top / bottom", on: {} },
+  { caps: ["0", "$"], label: "sideways to start / end", on: {} },
+  { caps: ["y"], label: "copy the lines", on: {} },
+  { caps: ["/", "n", "N"], label: "search, next / previous", on: {} },
+  { caps: [":set rnu"], label: "relative numbers (nornu: off)", on: {} },
+];
 
 // ---- the rows (pure) --------------------------------------------------------
 
@@ -86,10 +98,14 @@ const DIGIT = /^[0-9]$/;
 // platform that leaves it out.
 const SHIFTED = { ";": ":", 4: "$" };
 const charOf = (e, k) => e.key_char ?? (e.modifiers?.shift ? SHIFTED[e.key] : null) ?? k;
+// What a key types on the command line: its key_char, else (a key sent by
+// the `gitview-diff.key:` command has none) the key itself.
+const typed = (e, k) => e.key_char ?? (k === "space" ? " " : k?.length === 1 ? charOf(e, k) : null);
 
 // The bundle's key state for one pane. `key(v, e, k, cx)` answers true when
 // it took the key; `v` is the pane (main.js): rows, cursor, line(delta),
-// page(), scroll, display, selection(), inPreview(), ready().
+// page(), scroll, display, selection(), inPreview(), ready(), and
+// say(text): a message in the footer for a moment.
 export class Vim {
   constructor() {
     this.reset();
@@ -100,18 +116,17 @@ export class Vim {
     this.count = ""; // a count being typed (the 5 of 5j)
     this.prefix = null; // the first key of gg ]c zz …
     this.typing = null; // {lead: ":" | "/", text} while a command line is typed
-    this.said = null; // a message for the footer until the next key
   }
 
-  // What the footer shows: the command line, a count or prefix, a message.
+  // What the footer shows while it's typed: the command line, a count or
+  // prefix; null when nothing is pending.
   prompt() {
     if (this.typing) return `${this.typing.lead}${this.typing.text}`;
     if (this.count || this.prefix) return `${this.count}${this.prefix ?? ""}`;
-    return this.said;
+    return null;
   }
 
   key(v, e, k, cx) {
-    this.said = null;
     const m = e.modifiers ?? {};
     if (this.typing) return m.platform || m.alt || m.control ? false : this.typeKey(v, e, k);
     if (m.platform || m.alt) return false;
@@ -128,8 +143,10 @@ export class Vim {
       this.typing = { lead: ch, text: "" };
       return true;
     }
-    if (k && DIGIT.test(k) && (k !== "0" || this.count)) {
-      this.count = (this.count + k).slice(0, 6);
+    // A digit as typed: shift-4 types `$` (with no key_char, shift makes
+    // any digit key a symbol).
+    if (DIGIT.test(ch) && (e.key_char != null || !m.shift) && (ch !== "0" || this.count)) {
+      this.count = (this.count + ch).slice(0, 6);
       return true;
     }
     const count = this.count ? Number(this.count) : null;
@@ -151,7 +168,7 @@ export class Vim {
         const text = yankText(rows, a, b);
         if (text) cx.write_to_clipboard(text);
         const lines = text ? text.split("\n").length - 1 : 0;
-        this.said = `copied ${lines} line${lines === 1 ? "" : "s"}`;
+        v.say(`copied ${lines} line${lines === 1 ? "" : "s"}`);
         v.anchor = null;
         return true;
       }
@@ -172,7 +189,7 @@ export class Vim {
         if (next < 0) break;
         at = next;
       }
-      if (at === v.cursor) this.said = first === "]" ? "no later change" : "no earlier change";
+      if (at === v.cursor) v.say(first === "]" ? "no later change" : "no earlier change");
       else v.line(at - v.cursor);
       return true;
     }
@@ -194,22 +211,21 @@ export class Vim {
         if (t.text) this.query = t.text;
         this.find(v, 1);
       } else this.command(v, t.text.trim());
-    } else if (e.key_char && e.key_char.length === 1) t.text = (t.text + e.key_char).slice(0, 200);
+    } else {
+      const c = typed(e, k);
+      if (c && c.length === 1) t.text = (t.text + c).slice(0, 200);
+    }
     return true; // the command line takes every plain key
   }
 
-  // `:` commands: a line number, `$`, and set (no)rnu / (no)nu.
+  // `:` commands: a line number, `$`, and set (no)rnu (the gutter always
+  // has numbers, so nu / nonu have nothing to turn).
   command(v, text) {
     if (/^\d+$/.test(text)) return this.goLine(v, Number(text));
     if (text === "$") return v.line(Infinity);
-    const set = /^set?\s+(no)?(rnu|relativenumber|nu|number)(!)?$/.exec(text);
-    if (set) {
-      const relative = set[2].startsWith("r");
-      const on = set[3] ? !relativeOn() : relative ? !set[1] : Boolean(set[1]);
-      setShared("gitview.vim.relative", on);
-      return;
-    }
-    if (text) this.said = `not a command: ${text}`;
+    const set = /^set?\s+(no)?(rnu|relativenumber)(!)?$/.exec(text);
+    if (set) return setRelative(set[3] ? !relativeOn() : !set[1]);
+    if (text) v.say(`not a command: ${text}`);
   }
 
   goLine(v, n) {
@@ -218,11 +234,10 @@ export class Vim {
   }
 
   find(v, dir) {
-    if (!this.query) return (this.said = "no search yet: /text");
+    if (!this.query) return v.say("no search yet: /text");
     const at = searchRows(v.diff.rows, this.query, v.cursor, dir);
-    if (at < 0) return (this.said = `not found: ${this.query}`);
+    if (at < 0) return v.say(`not found: ${this.query}`);
     v.line(at - v.cursor);
-    this.said = `/${this.query}`;
   }
 
   // ctrl-d / ctrl-u: the cursor and the view half a page.

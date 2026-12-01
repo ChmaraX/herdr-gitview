@@ -270,8 +270,11 @@ const chipWidth = (e) => e.caps.reduce((w, k) => w + Math.max(16, capText(k).len
 // right edge that opens every key (`onKeys(cx)`). `toggle` ({id, cap, label,
 // on, tooltip, onClick}) adds a switch before it, drawn like a chip: its key's
 // keycap, then "<label> on" / "<label> off" (the diff pane's V vim).
-export function footer(t, { flash, chips = [], width = 0, onKeys, id = "gitview-keys-button", toggle = null }) {
-  let room = (width || 300) - 28 - 30 - (toggle ? 70 : 0);
+// `prompt`: what's being typed (the diff pane's `:42`), in place of the
+// chips and the flash, in the text colour.
+export function footer(t, { flash, prompt = null, chips = [], width = 0, onKeys, id = "gitview-keys-button", toggle = null }) {
+  const toggleText = toggle ? `${toggle.label} ${toggle.on ? "on" : "off"}` : "";
+  let room = (width || 300) - 28 - 30 - (toggle ? chipWidth({ caps: [toggle.cap], label: toggleText }) + 12 : 0);
   const shown = [];
   for (const c of chips) {
     const w = chipWidth(c) + 12;
@@ -289,7 +292,9 @@ export function footer(t, { flash, chips = [], width = 0, onKeys, id = "gitview-
     .border_color(t.border)
     .text_size(11)
     .child(
-      flash
+      prompt
+        ? div().flex_1().min_w(0).truncate().font_family(MONO).text_color(t.foreground).child(prompt)
+        : flash
         ? div().flex_1().min_w(0).truncate().text_color(t.blocked).child(flash)
         : h_flex().flex_1().min_w(0).gap(12).overflow_hidden().children(shown.map((c) => keyChip(t, c))),
     )
@@ -311,7 +316,7 @@ export function footer(t, { flash, chips = [], width = 0, onKeys, id = "gitview-
             toggle.onClick?.(cx);
           })
           .child(keycap(t, toggle.cap))
-          .child(div().flex_none().text_size(11).text_color(toggle.on ? t.accent : t.dim).child(`${toggle.label} ${toggle.on ? "on" : "off"}`)),
+          .child(div().flex_none().text_size(11).text_color(toggle.on ? t.accent : t.dim).child(toggleText)),
       ),
     )
     .child(

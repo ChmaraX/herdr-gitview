@@ -2,7 +2,9 @@
 import { reset, world } from "./stub.mjs";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-const { Vim, nextChange, relativeOn, rowOfLine, searchRows, setVim, vimOn, yankText } = await import("../mods/gitview-diff/vim.js");
+const { Vim, nextChange, rowOfLine, searchRows, yankText } = await import("../mods/gitview-diff/vim.js");
+const { relativeOn, setVim, vimOn } = await import("../mods/gitview/shared.js");
+const { keyEvent, keyName } = await import("../mods/gitview/modkit.js");
 const { relativeGutter } = await import("../mods/gitview-diff/diffview.js");
 
 // A diff as the engine sends it: a fold, context, a change of two lines into
@@ -30,12 +32,19 @@ function pane() {
     selection() { return this.anchor === null ? null : [Math.min(this.anchor, this.cursor), Math.max(this.anchor, this.cursor)]; },
     inPreview: () => false,
     ready: () => true,
+    said: null,
+    say(text) { this.said = text; },
   };
 }
+// A key as the keyboard sends it: `key` the unshifted key, `key_char` what
+// it types.
 const ev = (key, extra = {}) => ({ key, key_char: key.length === 1 ? key : undefined, modifiers: {}, ...extra });
-const keyName = (e) => (e.modifiers.control ? null : e.key_char ?? e.key);
+const shifted = (key, char) => ev(key, { key_char: char, modifiers: { shift: true } });
 function press(vim, v, keys, cx = {}) {
-  return keys.map((e) => vim.key(v, typeof e === "string" ? ev(e) : e, keyName(typeof e === "string" ? ev(e) : e), cx));
+  return keys.map((e) => {
+    const event = typeof e === "string" ? ev(e) : e;
+    return vim.key(v, event, keyName(event), cx);
+  });
 }
 
 beforeEach(() => reset());
@@ -105,7 +114,7 @@ test("]c with a count, zt, 0 / $ and ctrl-d", () => {
   assert.equal(v.cursor, 2);
   press(vim, v, ["[", "c"]);
   assert.equal(v.cursor, 2);
-  assert.equal(vim.prompt(), "no earlier change");
+  assert.equal(v.said, "no earlier change");
   v.cursor = 1;
   press(vim, v, ["2", "]", "c"]);
   assert.equal(v.cursor, 6);
@@ -113,8 +122,9 @@ test("]c with a count, zt, 0 / $ and ctrl-d", () => {
   assert.equal(v.scroll.top, 6 * 18);
   press(vim, v, ["0"]);
   assert.equal(v.scroll.left, 0);
-  press(vim, v, [ev("$")]);
+  press(vim, v, [shifted("4", "$")]); // shift-4 is `$`, not a count of 4
   assert.equal(v.scroll.left, 200);
+  assert.equal(vim.prompt(), null);
   v.cursor = 0;
   press(vim, v, [ev("d", { key_char: undefined, modifiers: { control: true } })]);
   assert.equal(v.cursor, 2);
@@ -133,6 +143,18 @@ test("/ search, n / N, and :set nornu", () => {
   assert.equal(v.cursor, 5); // and back, wrapping the other way
   press(vim, v, [":", "s", "e", "t", " ", "n", "o", "r", "n", "u", "enter"]);
   assert.equal(relativeOn(), false);
+  press(vim, v, [":", "s", "e", "t", " ", "n", "o", "n", "u", "enter"]);
+  assert.equal(relativeOn(), false); // nonu is not rnu
+  assert.equal(v.said, "not a command: set nonu");
+});
+
+test("the gitview-diff.key: command types on the command line (its keys have no key_char)", () => {
+  const v = pane(), vim = new Vim();
+  v.cursor = 0;
+  for (const k of [":", "6", "enter"]) vim.key(v, keyEvent(k), keyName(keyEvent(k)), {});
+  assert.equal(v.cursor, 6);
+  for (const k of ["/", "d", "e", "l", "enter"]) vim.key(v, keyEvent(k), keyName(keyEvent(k)), {});
+  assert.equal(v.cursor, 5); // delta, wrapping from the last row
 });
 
 test("y copies the selection and clears it; keys it doesn't know are left to the pane", () => {

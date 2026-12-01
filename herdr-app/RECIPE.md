@@ -102,6 +102,7 @@ of it out and brings back the stock Changes panel.
   `0` / `$`, `y` (copy lines without markers), `/` search with `n` / `N`,
   and relative gutter numbers (`:set rnu` / `:set nornu`, shared
   `gitview.vim.relative`, on with the bundle). Off, the keys are as above.
+  The diff pane only: the list's keys don't change.
 - **Enter → the editor**, which takes the diff pane's place (as v1's diff
   pane became nvim):
   - the editor: herdr-nvim's nvim when it's installed; else an nvim already
