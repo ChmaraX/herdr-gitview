@@ -74,10 +74,8 @@ const tabList = (p) => ({
     const me = ownPane(p);
     if (me) run("pane.focus", { pane: me.pane });
     list.viaApp = true;
-    if (list.afterFocus === "input") {
-      list.afterFocus = null;
-      list.commitInput.focus();
-    } else takeKeyboard(list, cx);
+    if (list.afterFocus === "input") list.focusInput(cx, me?.pane);
+    else takeKeyboard(list, cx, { pane: me?.pane });
   },
 });
 

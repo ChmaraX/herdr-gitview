@@ -42,10 +42,8 @@ export function runCommand(view, command, cx) {
   // The app moved its focus here (pane.go, a popup over it closed).
   if (command === "focus") {
     view.viaApp = true;
-    if (view.afterFocus === "input") {
-      view.afterFocus = null;
-      view.commitInput.focus();
-    } else takeKeyboard(view, cx);
+    if (view.afterFocus === "input") view.focusInput(cx);
+    else takeKeyboard(view, cx);
   }
   // cmd-shift-g showed the panel: the keyboard and the app's focus (its
   // file opens as the panel shows: placement.js, also after a hide this

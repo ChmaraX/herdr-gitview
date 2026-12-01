@@ -20,7 +20,7 @@ import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
 import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
 import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
-import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, watch } from "./modkit.js";
+import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
 import { listPlacement } from "./placement.js";
 import { staleWhy } from "./notice.js";
 import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, setEditor } from "./editors.js";
@@ -53,9 +53,6 @@ export default class GitList extends View {
     this.commitInput.on("submit", (_e, cx) => this.commit(cx));
     this.commitInput.on("focus", (_e, cx) => {
       this.typing = true;
-      // The message has the keys: a takeKeyboard still checking (a click
-      // or a focus a moment ago) must not take them back to the rows.
-      this.arrival = null;
       // `c`, or a click into it while the app's focus is on this pane: it
       // has both. Else (another pane has the app's focus) the app's focus
       // comes here too, then the message gets the keys again.
@@ -125,6 +122,14 @@ export default class GitList extends View {
     this.viaApp = false;
     this.afterFocus = then;
     this.place.focusSelf(this, cx);
+  }
+
+  // The keys to the commit message, kept there: the app's focus that came
+  // with them may blur it a moment later (placement.js, keys.js "focus").
+  // `pane`: the pane the app's focus is on its way to (takeKeyboard).
+  focusInput(cx, pane = null) {
+    this.afterFocus = null;
+    takeKeyboard(this, cx, { pane, focus: () => this.commitInput.focus(), has: () => Boolean(this.typing) });
   }
 
   // The keys here: within the list when the app's focus is already on it
@@ -1016,6 +1021,7 @@ export default class GitList extends View {
       .on_key_down((e, cx) => {
         if (this.typing) {
           if (e.key !== "escape") return;
+          this.arrival = null; // a focusInput still checking: done
           this.handle.focus(); // esc leaves the commit message
         } else if (!this.key(e, cx)) return;
         this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });

@@ -393,21 +393,32 @@ export function oneShot(cx, work, name = "launcher") {
 // Take the keyboard and make sure it stays: the app may hand it over a
 // moment later than it draws the focus (a "focus" from pane.go, a click).
 // Checks for a second, stops once held twice or when focus went elsewhere.
-export function takeKeyboard(view, cx) {
+// `pane`: the pane the app's focus is on its way to (a pane.focus just
+// run): its arrival there isn't "elsewhere". `focus`/`has`: what takes the
+// keys, the view's handle by default; taking the handle stops while the
+// view is typing (its text box has the keys: the person chose it after).
+export function takeKeyboard(view, cx, { pane = null, focus = null, has = null } = {}) {
+  const own = !focus;
+  const take = focus ?? (() => view.handle.focus());
+  const holds = has ?? (() => view.handle.is_focused());
   const where = JSON.stringify(focused());
+  const elsewhere = () => {
+    const now = focused();
+    return JSON.stringify(now) !== where && !(pane && now?.pane === pane);
+  };
   const arrival = (view.arrival = {});
-  try { view.handle.focus(); } catch { /* not drawn yet */ }
+  try { take(); } catch { /* not drawn yet */ }
   cx.spawn(async (cx) => {
     let held = 0;
     for (let step = 0; step < 10 && view.arrival === arrival; step++) {
       await cx.sleep(100);
-      if (view.arrival !== arrival || JSON.stringify(focused()) !== where) break;
-      if (view.handle.is_focused()) {
+      if (view.arrival !== arrival || (own && view.typing) || elsewhere()) break;
+      if (holds()) {
         if (++held >= 2) break;
         continue;
       }
       held = 0;
-      try { view.handle.focus(); } catch { /* not drawn yet */ }
+      try { take(); } catch { /* not drawn yet */ }
       cx.notify();
     }
     if (view.arrival === arrival) view.arrival = null;
