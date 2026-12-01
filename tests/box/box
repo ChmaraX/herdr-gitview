@@ -30,9 +30,10 @@ herdr-core with gitview, on a private display (app), and the herdr TUI with
 gitview's plugin, filmed by VHS (tui); Rust with every crate prebuilt; offline,
 the worktree read-only.
 
-  box build [--no-cache]            build the image (the Dockerfile's pinned app, core, herdr, Rust)
+  box build [--no-cache]            build the image (the Dockerfile's pinned app, core, herdr, Rust; main's crates)
   box sides                         the sides a scene can start, one per line: app, tui
-  box up <item> <worktree>          start box <item> with <worktree> (read-only), copy it in
+  box up <item> <worktree>          start box <item> with <worktree> (read-only), copy it in; on an
+                                    image with that worktree's crates (built first if its lockfile is new)
   box sync <item>                   copy the worktree in again (after new commits)
   box test <item> [filter]          cargo test + the mods' node tests; a failure: ✖ <name> (<time>)
   box typecheck <item>              what CI checks first: cargo fmt --check, clippy -D warnings
@@ -112,9 +113,73 @@ send_worktree() { # send_worktree <item> <worktree> <rev>
   files_of "$wt" | bexec "$item" /opt/box/exclusive.sh src sync /opt/box/sync.sh "$rev"
 }
 
+# Dependencies follow the worktree: an image per lockfile, <image>:deps-<hash> (the hash of
+# Cargo.toml + Cargo.lock), so a PR that adds or bumps a crate runs offline on its own crates and
+# main's image never changes for a PR. `build` builds main's (this checkout's) and tags it too.
+DEPS_LABEL=herdr-gitview.box.deps
+DEPS_KEEP=4
+# The hash is of the files with the crate's own version zeroed, as the Dockerfile's manifests
+# stage does: a release bump keeps its image.
+deps_hash() {
+  { awk '!d && /^version = /{print "version = \"0.0.0\""; d=1; next} {print}' "$1/Cargo.toml"
+    awk '/^name = "herdr-gitview"$/{print; p=1; next} p && /^version = /{print "version = \"0.0.0\""; p=0; next} {p=0; print}' "$1/Cargo.lock"
+  } 2>/dev/null | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12
+}
+# build_image <src dir> <tag...> [-- docker build options]: only Cargo.toml and Cargo.lock go in
+# as the src context (a copy), so nothing else of a worktree is read; the Dockerfile is this
+# checkout's, never the worktree's.
+build_image() {
+  local src=$1 hash ctx rc=0; shift
+  local tags=() opts=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do tags+=(-t "$1"); shift; done
+  [ "${1:-}" != -- ] || { shift; opts=("$@"); }
+  hash=$(deps_hash "$src")
+  ctx=$(mktemp -d)
+  cp "$src/Cargo.toml" "$src/Cargo.lock" "$ctx/"
+  docker build ${opts[@]+"${opts[@]}"} --label "$DEPS_LABEL=$hash" --build-context "src=$ctx" \
+    "${tags[@]}" "$BOX_DIR" || rc=$?
+  rm -rf "$ctx"
+  return $rc
+}
+# Old deps-* tags go: main's image (whatever $IMAGE is) and the $DEPS_KEEP newest others stay.
+prune_deps() {
+  local main_id; main_id=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)
+  docker images --filter "reference=$IMAGE:deps-*" --filter "label=$DEPS_LABEL" --format '{{.CreatedAt}}\t{{.Tag}}\t{{.ID}}' |
+    sort -r | while IFS=$'\t' read -r _ tag id; do
+      [[ "$main_id" == *"$id"* ]] && continue
+      echo "$tag"
+    done | tail -n +$((DEPS_KEEP + 1)) | while read -r tag; do
+      docker rmi "$IMAGE:$tag" >/dev/null 2>&1 && info "pruned $IMAGE:$tag" || true
+    done
+}
+
 cmd_build() {
   need_docker
-  docker build "$@" --build-context "src=$REPO_DIR" -t "$IMAGE" "$BOX_DIR" && echo "image: $IMAGE"
+  local hash; hash=$(deps_hash "$REPO_DIR")
+  build_image "$REPO_DIR" "$IMAGE" "$IMAGE:deps-$hash" -- "$@" && echo "image: $IMAGE ($IMAGE:deps-$hash)"
+  prune_deps
+}
+
+# The image for a worktree: <image>:deps-<its hash>, built first when missing. Prints its name.
+deps_image() {
+  local wt=$1 hash tag t0
+  hash=$(deps_hash "$wt"); tag="$IMAGE:deps-$hash"
+  docker image inspect "$tag" >/dev/null 2>&1 && { echo "$tag"; return; }
+  # Main's image from before the deps tags: it's this lockfile's when its label says so.
+  if [ "$(docker image inspect -f "{{index .Config.Labels \"$DEPS_LABEL\"}}" "$IMAGE" 2>/dev/null)" = "$hash" ]; then
+    docker tag "$IMAGE" "$tag"; echo "$tag"; return
+  fi
+  if [ "$hash" = "$(deps_hash "$REPO_DIR")" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    info "no image for main's lockfile yet: building it"
+    cmd_build >&2 || die "the image didn't build"
+    docker image inspect "$tag" >/dev/null 2>&1 && { echo "$tag"; return; }
+  fi
+  info "building deps for $hash (Cargo.lock differs from main)"
+  t0=$(date +%s)
+  build_image "$wt" "$tag" >&2 || die "the deps image for $hash didn't build (box: the worktree's Cargo.lock)"
+  info "deps for $hash built in $(( $(date +%s) - t0 ))s"
+  prune_deps
+  echo "$tag"
 }
 
 cmd_up() {
@@ -129,12 +194,12 @@ cmd_up() {
     [ "$(worktree_of "$item")" = "$wt" ] && running "$item" && { echo "box $item is already up ($wt)"; return 0; }
     die "box $item already exists for $(worktree_of "$item") (box down $item first)"
   fi
-  docker image inspect "$IMAGE" >/dev/null 2>&1 || { info "no image yet: building it"; cmd_build; }
+  local image; image=$(deps_image "$wt")
   mkdir -p "$PROOF_ROOT/$item"
   # No capabilities, no privilege gain, a cap on processes: what runs in it is untrusted.
   docker run -d --name "$(cname "$item")" --label "$LABEL" --network none --cpus "$CPUS" --memory "$MEMORY" \
     --init --pids-limit 4096 --cap-drop ALL --security-opt no-new-privileges \
-    --shm-size 512m -v "$wt:/work:ro" "$IMAGE" >/dev/null
+    --shm-size 512m -v "$wt:/work:ro" "$image" >/dev/null
   # From here a failure removes the half-made box, so `box up` can simply run again.
   trap 'docker rm -f "$(cname "$item")" >/dev/null 2>&1' EXIT
   for _ in $(seq 50); do docker logs "$(cname "$item")" 2>&1 | grep -q '^ready' && break; sleep 0.2; done
