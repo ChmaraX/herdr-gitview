@@ -33,7 +33,7 @@ export function jumpToNote(v, note, cx) {
   if (!note || !v.work) return;
   const end = note.end || note.start || null;
   const line = end && note.side === "old" ? { o: end } : end;
-  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7) }, cx, { path: note.file, line });
+  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7), subject: note.subject ?? "" }, cx, { path: note.file, line });
   const scope = v.work.status?.scope === "branch" ? "branch" : "worktree";
   const row = noteShowsIn(note, scope) ? noteFile(v.work, note, scope) : null;
   if (row) return v.setMode("files", cx, { row, line });

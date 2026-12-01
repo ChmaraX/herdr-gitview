@@ -22,32 +22,17 @@ function branchPane(rows, selection = {}) {
   return v;
 }
 
-test("a writes a note on a vs-base line; on new-side lines the agent gets its plain text", () => {
-  reset();
-  const v = branchPane([{ k: "ins", o: null, n: 12, m: "+new code" }]);
-  v.annotate();
-  v.saveNote("Why?", { notify() {} });
-  const [note] = notesForView(v.notesKey(), v.view);
-  assert.equal(noteForAgent(note).text, "Why?");
-});
-
-test("a vs-base note on removed lines names the base its numbers refer to", () => {
+// What the engine gets to say what the numbers count (the message itself:
+// tests/appjson.rs).
+test("a vs-base note on removed lines goes to the engine with its side and base", () => {
   reset();
   const v = branchPane([{ k: "del", o: 7, n: null, m: "-old" }, { k: "del", o: 8, n: null, m: "-more" }], { cursor: 1, anchor: 0 });
   v.annotate();
   v.saveNote("Why remove this?", { notify() {} });
   const [note] = notesForView(v.notesKey(), v.view);
   const sent = noteForAgent(note);
-  assert.equal(sent.text, "[Removed lines; line numbers refer to origin/main @ 0123456]\nWhy remove this?");
-  assert.equal(sent.base, undefined);
-});
-
-test("a note on removed lines of the uncommitted diff keeps its plain message", () => {
-  assert.equal(noteForAgent({ file: "a", section: "changes", side: "old", text: "Why?" }).text, "Why?");
-});
-
-test("a vs-base note on removed lines saved with no known base says the numbers are the base's", () => {
-  assert.equal(noteForAgent({ file: "a", section: "branch", side: "old", base: null, text: "Why?" }).text, "[Removed lines; line numbers refer to the base branch]\nWhy?");
+  assert.deepEqual([sent.section, sent.side, sent.start, sent.end, sent.base, sent.text], ["branch", "old", 7, 8, BASE, "Why remove this?"]);
+  assert.equal(sent.id, undefined);
 });
 
 test("cards: a new-side note of either scope shows in both, an old-side one where it was written, a staged one not in vs base", () => {

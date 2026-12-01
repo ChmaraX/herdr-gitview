@@ -27,8 +27,9 @@ test("historical questions retain their revision and selected snippet", () => {
   assert.equal(note.start, 12);
   assert.equal(note.side, "new");
   assert.equal(note.snippet, "+new code\n");
-  assert.match(noteForAgent(note).text, /commit abc123/);
-  assert.match(noteForAgent(note).text, /Why this change\?/);
+  // The engine names the commit in the message (tests/appjson.rs).
+  assert.equal(noteForAgent(note).commit, "abc123");
+  assert.equal(noteForAgent(note).text, "Why this change?");
 });
 
 test("notes stay on their commit and working-tree side", () => {
@@ -45,10 +46,6 @@ test("notes stay on their commit and working-tree side", () => {
   assert.deepEqual(texts({}), ["unstaged"]);
   assert.deepEqual(texts({ cached: true }), ["staged"]);
   assert.deepEqual(texts({ section: "branch" }), ["unstaged"]);
-});
-
-test("ordinary questions retain their existing message", () => {
-  assert.equal(noteForAgent({ file: "a", text: "Why?" }).text, "Why?");
 });
 
 for (const deletedFile of [true, false]) {
