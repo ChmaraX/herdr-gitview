@@ -30,7 +30,7 @@ test("historical questions retain their revision and selected snippet", () => {
   assert.equal(note.snippet, "+new code\n");
 });
 
-test("sending hands the engine each note's commit and line side, not our id or section", async () => {
+test("sending hands the engine where each note was written and its side, not our id", async () => {
   reset();
   world.shared["gitview.notes"] = { ":/repo": [
     { id: "x1", file: "a.rs", section: "commit", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
@@ -44,8 +44,8 @@ test("sending hands the engine each note's commit and line side, not our id or s
   };
   assert.equal(await sendNotes(":/repo", null), true);
   assert.deepEqual(sent, [
-    { file: "a.rs", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
-    { file: "b.rs", cached: false, start: 1, end: 1, snippet: "", text: "ok" },
+    { file: "a.rs", section: "commit", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
+    { file: "b.rs", section: "changes", cached: false, start: 1, end: 1, snippet: "", text: "ok" },
   ]);
 });
 

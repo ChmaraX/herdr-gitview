@@ -30,7 +30,7 @@ export function jumpToNote(v, note, cx) {
   if (!note || !v.work) return;
   const end = note.end || note.start || null;
   const line = end && note.side === "old" ? { o: end } : end;
-  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7) }, cx, { path: note.file, line });
+  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7), subject: note.subject ?? "" }, cx, { path: note.file, line });
   const row = rowShowing(v.work, note);
   if (row) return v.setMode("files", cx, { row, line });
   // "vs base" holds every file the branch changed, uncommitted ones too:

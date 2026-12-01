@@ -135,7 +135,10 @@ of it out and brings back the stock Changes panel.
   parent. Its card shows in every diff whose side counts the same: a note
   on new lines of uncommitted shows in "vs base" too (both end at the file
   on disk), one on removed lines of "vs base" only while the merge-base is
-  the same, a commit's only on that commit. Opening one from the notes list
+  the same, a commit's only on that commit. The agent's message says the
+  same for each anchor whose numbers aren't the file on disk (`json notes`
+  builds it from the note's fields): `cart.js:2-2 (removed lines, numbered
+  as in main @ 2b8f7aa) — …`. Opening one from the notes list
   in the other scope says the way there (esc, then `w`). Send places them
   in the agent's input as a bracketed paste (no clipboard), or submits them
   with shift-enter; a program without bracketed paste gets nothing and the

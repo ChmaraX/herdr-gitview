@@ -492,7 +492,7 @@ export default class GitDiff extends View {
     const range = diffs.noteRange(this.diff, a, b);
     if (!range) return this.flash.set("select some code to note (v or drag)");
     // Where it's written: which revision its lines count (shared.js linesOf).
-    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, base: v.base ?? null, ...range, after: b };
+    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, ...(v.commit ? { subject: v.subject ?? null } : {}), base: v.base ?? null, ...range, after: b };
     this.composer.set_value("");
     this.composer.focus();
     this.pendingReveal = { row: b, margin: diffs.COMPOSER + 8, after: true };
@@ -504,13 +504,12 @@ export default class GitDiff extends View {
     const row = this.diff?.rows?.[this.cursor];
     const key = this.notesKey();
     if (!row || !key || this.inPreview() || !this.ready()) return null;
-    const at = (n) => (n.side === "old" ? row.o : row.n);
-    return notesForView(key, this.view).find((n) => at(n) >= n.start && at(n) <= n.end && this.noteRow(n) >= 0) ?? null;
+    return notesForView(key, this.view).find((n) => diffs.lineOn(row, n) >= n.start && diffs.lineOn(row, n) <= n.end && this.noteRow(n) >= 0) ?? null;
   }
 
   // The row a note's card follows, -1 when this diff doesn't have it.
   noteRow(note) {
-    return this.diff.rows.findIndex((r) => (note.side === "old" ? r.o : r.n) === note.end);
+    return this.diff.rows.findIndex((r) => diffs.lineOn(r, note) === note.end);
   }
 
   // `e` on a note's lines: its text in the composer, where its card was.
@@ -693,6 +692,8 @@ export default class GitDiff extends View {
       old: b.old,
       mode: v && previewKind(v) ? (this.inPreview() ? "preview" : "diff") : "diff",
       spinner: this.loads.shown(),
+      // The footer's message (what a key said), for the box's scenes.
+      flash: this.flash.text ?? null,
       header: v ? `${v.letter ?? ""} ${v.path} +${v.add ?? 0} -${v.del ?? 0} ${v.scope}` : "Diff",
       // The sideways scroll state (#26), so the e2e can watch it without
       // hashing frames: the offset, the range, and the viewport width (the

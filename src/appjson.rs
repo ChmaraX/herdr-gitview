@@ -166,10 +166,14 @@
 //!   found: install nvim or set editor in gitview's config.toml
 //!   (<path>)"}`, exit 0. DIR isn't read here; on M it's where the shell
 //!   starts.
-//! - `notes [--] NOTES_JSON` (`[{file, start, end, text, snippet,
-//!   cached}]`; `cached`: written on the staged diff, default false) →
-//!   `{message}`: the text an agent gets, as the TUI builds it (which
-//!   doesn't mark a note's side in the text).
+//! - `notes [--] NOTES_JSON` (`[{file, start, end, text, snippet, cached,
+//!   section, side, commit, base}]`; `cached`: written on the staged diff,
+//!   default false; `side: "old"`: on removed lines; `section: "branch"`
+//!   and `base` ({label, merge_base}): written on "vs base"; `commit`: on
+//!   that commit's diff) → `{message}`: the text an agent gets, as the TUI
+//!   builds it. An anchor whose numbers aren't the file on disk says what
+//!   they count: `a.rs:7-8 (removed lines, numbered as in origin/main @
+//!   0123456) — text`; likewise the index, HEAD, a commit or its parent.
 //! - `send --terminal T [--submit] [--] TEXT` → `{ok}`: without `--submit`,
 //!   place TEXT in the terminal's input without pressing Enter (a paste
 //!   through a framed `terminal.attach` over `hc connect`; no clipboard;
@@ -993,13 +997,38 @@ struct NoteIn {
     /// Written on the staged diff.
     #[serde(default)]
     cached: bool,
-    /// Written on this commit's diff (History), not the working tree.
+    /// The diff section it was written in (`branch`: "vs base").
     #[serde(default)]
-    commit: Option<String>,
-    /// "old": the lines are the old file's (only deleted lines were
-    /// selected); else the new file's.
+    section: Option<String>,
+    /// `old`: on removed lines (numbered on the diff's old side).
     #[serde(default)]
     side: Option<String>,
+    /// Written on that commit's diff (History).
+    #[serde(default)]
+    commit: Option<String>,
+    /// The "vs base" diff's base when it was written.
+    #[serde(default)]
+    base: Option<BranchBase>,
+}
+
+impl NoteIn {
+    /// What its line numbers count.
+    fn lines(&self) -> crate::preview::app::NoteLines {
+        use crate::preview::app::NoteLines;
+        let removed = self.side.as_deref() == Some("old");
+        if let Some(sha) = self.commit.as_ref().filter(|c| !c.is_empty()) {
+            return NoteLines::Commit {
+                sha: sha.clone(),
+                removed,
+            };
+        }
+        match (removed, self.section.as_deref(), self.cached) {
+            (false, _, _) => NoteLines::Current,
+            (true, Some("branch"), _) => NoteLines::RemovedBase(self.base.clone()),
+            (true, _, true) => NoteLines::RemovedHead,
+            (true, _, false) => NoteLines::RemovedIndex,
+        }
+    }
 }
 
 fn notes(raw: &str) -> Result<String> {
@@ -1009,14 +1038,13 @@ fn notes(raw: &str) -> Result<String> {
         .enumerate()
         .map(|(i, n)| crate::preview::app::Note {
             id: i as u64,
+            lines: n.lines(),
             file: n.file,
             start: n.start,
             end: n.end,
             text: n.text,
             snippet: n.snippet,
             cached: n.cached,
-            commit: n.commit.filter(|c| !c.is_empty()),
-            old_side: n.side.as_deref() == Some("old"),
         })
         .collect();
     Ok(crate::preview::session::notes_message(&notes))

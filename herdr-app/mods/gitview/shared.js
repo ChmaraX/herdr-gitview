@@ -26,13 +26,14 @@
 // - "gitview.discards": {<token>: {mod, at, payload}}: discards waiting on
 //   the confirm dialog (actions.js), for whichever copy hears its Confirm.
 // - "gitview.notes": {"<machine or ''>:<repo root>": [note]}: review notes,
-//   kept until sent. A note is {id, file, section, cached, commit, base,
-//   side, start, end, text, snippet}: where it was written (the view's
-//   `section`, `cached`, `commit`; `base` {label, merge_base} on removed
-//   lines of "vs base") and on which side (`side`: "old" when start-end
-//   are removed lines, numbered on the diff's old side; "new" or absent:
-//   the new side). linesOf() says which revision those numbers count, and
-//   so which diffs show the note.
+//   kept until sent. A note is {id, file, section, cached, commit, subject,
+//   base, side, start, end, text, snippet}: where it was written (the
+//   view's `section`, `cached`, `commit` and its `subject`; `base`
+//   {label, merge_base} on "vs base") and on which side (`side`: "old" when
+//   start-end are removed lines, numbered on the diff's old side; "new" or
+//   absent: the new side). linesOf() says which revision those numbers
+//   count, and so which diffs show the note; the engine's `json notes`
+//   (NoteLines) says it to the agent from the same fields.
 // - "gitview.changed": {"<machine or ''>:<repo root>": {at, prev, paths}}: a
 //   folder watch saw the repo change; `paths`: the batch's repo-relative
 //   paths that matter (at most 50), or "all"; `prev`: the stamp before. With

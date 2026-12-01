@@ -150,15 +150,38 @@ fn discard_restores_the_file_and_notes_render_the_agent_message() {
         "base.txt:2-3 — why?\n  really\n```diff\n+x\n```\n"
     );
 
-    // A note on a commit's diff (the app's History) names the commit; one on
-    // deleted lines says its numbers are the old file's.
-    let notes = r#"[{"file":"base.txt","start":2,"end":2,"text":"why drop it?","snippet":"-two\n","commit":"abc1234","side":"old"},
-                    {"file":"base.txt","start":0,"end":0,"text":"whole","commit":"abc1234","side":"new"}]"#;
+    // A whole-file note on a commit's diff (the app's History) names the
+    // commit too.
+    let notes = r#"[{"file":"base.txt","start":0,"end":0,"text":"whole","commit":"abc1234567","side":"new"}]"#;
     let msg = gv(&repo.dir, &["notes", notes]);
     assert_eq!(
         msg["message"],
-        "base.txt:2-2 (old lines) in commit abc1234 — why drop it?\n```diff\n-two\n```\n\
-         base.txt in commit abc1234 — whole\n"
+        "base.txt (commit abc1234, numbered as in that commit) — whole\n"
+    );
+}
+
+#[test]
+fn notes_say_what_their_line_numbers_count_when_not_the_file_on_disk() {
+    let repo = fixture("json-note-lines");
+    let notes = r#"[
+      {"file":"a.rs","start":4,"end":4,"text":"new","section":"branch","side":"new",
+       "base":{"label":"origin/main","merge_base":"0123456789abcdef"}},
+      {"file":"a.rs","start":7,"end":8,"text":"gone","section":"branch","side":"old",
+       "base":{"label":"origin/main","merge_base":"0123456789abcdef"}},
+      {"file":"a.rs","start":2,"end":2,"text":"idx","section":"changes","side":"old"},
+      {"file":"a.rs","start":3,"end":3,"text":"head","section":"staged","cached":true,"side":"old"},
+      {"file":"a.rs","start":5,"end":5,"text":"why","commit":"abcdef0123","side":"new"},
+      {"file":"a.rs","start":6,"end":6,"text":"was","commit":"abcdef0123","side":"old"}
+    ]"#;
+    let msg = gv(&repo.dir, &["notes", notes]);
+    assert_eq!(
+        msg["message"],
+        "a.rs:4-4 — new\n\
+         a.rs:7-8 (removed lines, numbered as in origin/main @ 0123456) — gone\n\
+         a.rs:2-2 (removed lines, numbered as in the index) — idx\n\
+         a.rs:3-3 (removed lines, numbered as in HEAD) — head\n\
+         a.rs:5-5 (commit abcdef0, numbered as in that commit) — why\n\
+         a.rs:6-6 (commit abcdef0, removed lines, numbered as in its parent) — was\n"
     );
 }
 
