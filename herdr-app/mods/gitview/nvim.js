@@ -17,16 +17,17 @@
 //    The system's opener runs without a pane (no line). No editor at all: a
 //    toast with the engine's message, no pane. (The app's `terminal.show`
 //    can't put a terminal in a mod pane, so the editor's terminal opens
-//    right of the diff pane and the diff pane closes, in one turn: it takes
-//    the diff's place, and `:q` brings the diff back.) In a remote space it
-//    runs on that machine.
+//    right of the diff pane, the two swap once it is listed, and the diff
+//    pane closes (layout.js takePlace): it takes the diff's place and width,
+//    and `:q` brings the diff back.) In a remote space it runs on that
+//    machine.
 
-import { exec, layout, notify, terminals } from "herdr";
+import { exec, layout, notify, panes, terminals } from "herdr";
 import { event, run } from "./telemetry.js";
 import { liveEditor, setEditor, socketFor } from "./editors.js";
 import { gv, message, onArgs } from "./engine.js";
 import { setHandoff, viewIn } from "./shared.js";
-import { diffPane } from "./layout.js";
+import { diffPane, takePlace } from "./layout.js";
 
 // Terminals shown in the layout's blocks (an nvim panel, say).
 function layoutTerminals(node, out = []) {
@@ -115,21 +116,23 @@ export async function openNvim(o) {
     const before = new Set(terminals().map((t) => t.address));
     event("nvim", { opens: editor.name, tab: o.tab ?? null });
     // In the diff's place, as herdr-nvim's and as v1's (the diff pane became
-    // nvim): the terminal opens right of the diff pane and the diff pane
-    // closes, in one turn (the layout changes once); quitting the editor
-    // brings the diff back (the handoff, `editor`). Not in cmd-g's tab,
-    // where the diff stays beside it.
+    // nvim): the terminal opens right of the diff pane, takes its slot, and
+    // the diff pane closes (takePlace: its width goes to the editor, not to
+    // the pane left of it); quitting the editor brings the diff back (the
+    // handoff, `editor`). Not in cmd-g's tab, where the diff stays beside it.
     const replace = Boolean(pane && o.closeDiff && o.view && o.tab);
     if (replace) {
       const v = o.view;
       setHandoff(o.tab, { root: v.root, on: v.on ?? null, path: v.path, section: v.section, commit: v.commit ?? null, line: o.line || 1, showing: viewIn(o.tab)?.showing ?? 0, at: Date.now(), seen: false, editor: true });
     }
-    // Recorded first: closing the diff pane may end the copy running this.
+    // Recorded first: closing the diff pane may end the copy running this
+    // (so the close is the last layout step).
     // Its terminal: found by liveEditor (the terminals there before aren't it).
     if (o.tab) setEditor(o.tab, { kind: editor.kind, name: editor.name, bin: editor.argv[0], sock, file, terminal: null, at: Date.now(), before: [...before] });
     if (pane) run("pane.focus", { pane: pane.pane });
+    const had = new Set(panes().map((p) => p.pane));
     run("terminal.open", { argv: [...editor.argv, ...listen, ...line, file], folder: o.root, place: "right" });
-    if (replace) run("pane.close", { pane: pane.pane });
+    if (replace) await takePlace(pane.pane, (p) => p.tab === o.tab && p.terminal && !had.has(p.pane), () => run("pane.close", { pane: pane.pane }), o.cx);
     // Its terminal, once listed (the list's looks find it too, when this copy
     // went with the diff pane).
     for (let i = 0; o.tab && o.cx && i < 30 && !liveEditor(o.tab)?.terminal; i++) await o.cx.sleep(100);
