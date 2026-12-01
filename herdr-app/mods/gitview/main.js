@@ -53,9 +53,14 @@ export default class GitList extends View {
     this.commitInput.on("submit", (_e, cx) => this.commit(cx));
     this.commitInput.on("focus", (_e, cx) => {
       this.typing = true;
-      // A click into the message: the app's focus comes here too, then the
-      // message gets the keys again.
-      if (!this.viaApp) this.focusList(cx, { then: "input" });
+      // The message has the keys: a takeKeyboard still checking (a click
+      // or a focus a moment ago) must not take them back to the rows.
+      this.arrival = null;
+      // `c`, or a click into it while the app's focus is on this pane: it
+      // has both. Else (another pane has the app's focus) the app's focus
+      // comes here too, then the message gets the keys again.
+      if (this.place.hasAppFocus()) this.viaApp = true;
+      else if (!this.viaApp) this.focusList(cx, { then: "input" });
       cx.notify();
     });
     this.commitInput.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
