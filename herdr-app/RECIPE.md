@@ -204,11 +204,16 @@ of it out and brings back the stock Changes panel.
     alone;
   - `pane.go` does nothing in a window that never drew.
 - `terminal.show` can't put a terminal in a mod pane, so the editor's
-  terminal opens right of the diff pane and the diff pane closes, in one
-  turn; the copy that ran Enter may be the closing diff pane, so the
+  terminal opens right of the diff pane, takes its slot, and the diff pane
+  closes; the copy that ran Enter may be the closing diff pane, so the
   editor's record is written first and any copy finds its terminal.
-- Swap panes in one turn (open or split the new one off the old one, then
-  close the old), or the terminals widen and narrow again.
+- Hand a pane's place to another with `takePlace` (layout.js): open or split
+  the new one off the old one, wait (25 ms polls) until the app lists it (a
+  mod's `terminal.open` and `pane.split` don't return its id), `pane.swap`
+  the two by id, then close the old one. A closed pane's room goes to the
+  pane on its left: without the swap that's the person's terminal, and the
+  new pane gets half the width. Never close the old pane first, or the
+  terminals widen and narrow again.
 - herdr-nvim runs in its daemon's folder: don't take its pane's folder as the
   repo.
 - `exec` has a 30s limit and no stdin; every call the engine makes to
