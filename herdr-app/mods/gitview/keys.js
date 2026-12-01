@@ -7,7 +7,6 @@
 import { keyEvent, keyName } from "./modkit.js";
 import { MODES } from "./modes.js";
 import { actionFor, chipsOf, toggleKeys } from "./keymap.js";
-import { takeKeyboard } from "./modkit.js";
 
 // The keys every view has.
 const EVERYWHERE = [
@@ -42,8 +41,7 @@ export function runCommand(view, command, cx) {
   // The app moved its focus here (pane.go, a popup over it closed).
   if (command === "focus") {
     view.viaApp = true;
-    if (view.afterFocus === "input") view.focusInput(cx);
-    else takeKeyboard(view, cx);
+    view.takeKeysBack(cx);
   }
   // cmd-shift-g showed the panel: the keyboard and the app's focus (its
   // file opens as the panel shows: placement.js, also after a hide this

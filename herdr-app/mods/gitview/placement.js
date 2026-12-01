@@ -11,7 +11,6 @@ import { focused, panes, spaces } from "herdr";
 import { run } from "./telemetry.js";
 import { isOwnTab, ownTab } from "./shared.js";
 import { diffPane, location, onScreen, panelState } from "./layout.js";
-import { takeKeyboard } from "./modkit.js";
 
 // ---- the list ------------------------------------------------------------------
 
@@ -67,15 +66,13 @@ const tabList = (p) => ({
     const me = ownPane(p);
     return Boolean(me) && focused()?.pane === me.pane;
   },
-  // cmd-g's list is a pane: the app's focus onto it, then the keys to its
-  // handle, or back to the commit message (`list.afterFocus` "input": a
-  // click into it while another pane had the app's focus).
+  // cmd-g's list is a pane: the app's focus onto it, then the keys
+  // (GitList.takeKeysBack: the rows or the commit message).
   focusSelf: (list, cx) => {
     const me = ownPane(p);
     if (me) run("pane.focus", { pane: me.pane });
     list.viaApp = true;
-    if (list.afterFocus === "input") list.focusInput(cx, me?.pane);
-    else takeKeyboard(list, cx, { pane: me?.pane });
+    list.takeKeysBack(cx, me?.pane);
   },
 });
 

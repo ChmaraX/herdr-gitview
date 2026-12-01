@@ -124,12 +124,17 @@ export default class GitList extends View {
     this.place.focusSelf(this, cx);
   }
 
-  // The keys to the commit message, kept there: the app's focus that came
-  // with them may blur it a moment later (placement.js, keys.js "focus").
-  // `pane`: the pane the app's focus is on its way to (takeKeyboard).
-  focusInput(cx, pane = null) {
-    this.afterFocus = null;
-    takeKeyboard(this, cx, { pane, focus: () => this.commitInput.focus(), has: () => Boolean(this.typing) });
+  // The app's focus came here (placement.js focusSelf, keys.js "focus"):
+  // the keys to the commit message when the person is writing it or
+  // clicked into it, kept there (the app's focus may blur it a moment
+  // later); else to the rows, until the message takes them. `pane`: the
+  // pane the app's focus is on its way to (takeKeyboard).
+  takeKeysBack(cx, pane = null) {
+    const typing = () => Boolean(this.typing);
+    if (this.afterFocus === "input" || this.typing) {
+      this.afterFocus = null;
+      takeKeyboard(this, cx, { pane, focus: () => this.commitInput.focus(), has: typing });
+    } else takeKeyboard(this, cx, { pane, stop: typing });
   }
 
   // The keys here: within the list when the app's focus is already on it
