@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# box: the herdr-gitview test box. Its two sides: the real Herdr app (Linux
+# release) and herdr-core with gitview installed from the worktree, on a private
+# virtual display (app), and the herdr TUI with gitview linked as a plugin,
+# filmed by VHS (tui); plus the Rust toolchain with every crate prebuilt, in a Docker
+# container: no network, no credentials, the worktree read-only. It never
+# touches the person's screen, focus, keyboard or pointer, and it is where
+# code from someone else's PR runs. See tests/box/README.md.
+#
+# The box writes only inside itself. Proof comes out by `docker cp` into a run
+# dir the host has just made (links copied as links, never followed), and no
+# name from the box is ever run as shell here.
+set -euo pipefail
+
+BOX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$BOX_DIR/../.." && pwd)"
+IMAGE="${BOX_IMAGE:-herdr-gitview-box}"
+PROOF_ROOT="${BOX_PROOF_DIR:-$HOME/.cache/herdr-gitview-box}"
+LABEL=herdr-gitview.box=1
+CPUS="${BOX_CPUS:-4}"
+MEMORY="${BOX_MEMORY:-6g}"
+
+die() { printf 'box: error: %s\n' "$*" >&2; exit 1; }
+info() { printf 'box: %s\n' "$*" >&2; }
+
+usage() {
+  cat <<'EOF'
+box: the herdr-gitview test box (Docker). Two sides: the real Herdr app +
+herdr-core with gitview, on a private display (app), and the herdr TUI with
+gitview's plugin, filmed by VHS (tui); Rust with every crate prebuilt; offline,
+the worktree read-only.
+
+  box build [--no-cache]            build the image (the Dockerfile's pinned app, core, herdr, Rust)
+  box sides                         the sides a scene can start, one per line: app, tui
+  box up <item> <worktree>          start box <item> with <worktree> (read-only), copy it in
+  box sync <item>                   copy the worktree in again (after new commits)
+  box test <item> [filter]          cargo test + the mods' node tests; a failure: ✖ <name> (<time>)
+  box typecheck <item>              what CI checks first: cargo fmt --check, clippy -D warnings
+  box scene <item> <scene.sh> --run <name> [--replace] [--allow-dirty] [--seconds N]
+                                    a fresh copy of the scene's side (its `# side: app|tui` line)
+                                    with the worktree's gitview: the scene's setup, play
+                                    (filmed), check; prints `scene: <dir> (exit N)`
+  box exec <item> -- <cmd...>       a command in the box, in the snapshot (~/src)
+  box ls | box versions [item]      the boxes | the versions in the image
+  box down <item> | --all           remove the box (proof stays)
+
+Exit 75: the box is busy with another run (nothing changed). Scene exit: 0 the
+check passed, 1 its FAIL, 2 the scene names no side, 3 the run broke (build,
+start, setup or play).
+
+<item>: a short id like pr-33 or issue-28 ([a-z0-9][a-z0-9._-]*). <name>: one or two
+such names, a/b. Proof: $BOX_PROOF_DIR (default ~/.cache/herdr-gitview-box)/<item>/<name>/:
+.worktree-rev, versions.txt, scene.sh, and box/ (run.log, clip.mp4, the shots).
+--run before|after refuse a dirty worktree (--allow-dirty keeps the diff) and an
+existing run dir (--replace). Inside the box an app scene drives the app with `app <verb>`
+(`box exec <item> -- app help`); a TUI scene's play prints VHS keys and its check reads
+the TUI with `tui <verb>` (`box exec <item> -- tui help`).
+EOF
+}
+
+need_docker() {
+  command -v docker >/dev/null || die "docker not found"
+  docker info >/dev/null 2>&1 || die "the Docker daemon isn't reachable (start Docker Desktop)"
+}
+NAME_RE='^[a-z0-9][a-z0-9._-]*$'
+check_item() { [[ "${1:-}" =~ $NAME_RE && "$1" != *..* ]] || die "bad item '${1:-}' (use e.g. pr-33)"; }
+check_run() { # one or two plain names, a or a/b: never .., never an absolute path
+  local a b
+  IFS=/ read -r a b <<<"$1"
+  [[ "$a" =~ $NAME_RE && "$a" != *..* ]] && { [ -z "$b" ] || [[ "$b" =~ $NAME_RE && "$b" != *..* && "$1" != */*/* ]]; } ||
+    die "bad run name '$1' (one or two names: before, each/basic)"
+}
+SIDES="app tui"
+# The side a scene names in its `# side: <side>` line; none, or one the box hasn't, is exit 2.
+side_of() {
+  local s
+  s=$(sed -n 's/^# *side: *\([a-z]*\) *$/\1/p' "$1" | head -1)
+  [[ " $SIDES " == *" $s "* && -n "$s" ]] || { echo "scene: name the side (# side: ${SIDES// /|})" >&2; exit 2; }
+  echo "$s"
+}
+cname() { echo "herdr-gitview-box-$1"; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$(cname "$1")" 2>/dev/null)" = true ]; }
+need_box() { running "$1" || die "box $1 isn't up (box up $1 <worktree>)"; }
+worktree_of() { docker inspect -f '{{range .Mounts}}{{if eq .Destination "/work"}}{{.Source}}{{end}}{{end}}' "$(cname "$1")"; }
+rev_of() { # the worktree's commit, "(dirty)" when it has changes
+  local w=$1 r
+  r=$(git -C "$w" rev-parse --short HEAD 2>/dev/null || echo unknown)
+  [ -z "$(git -C "$w" status --porcelain 2>/dev/null)" ] || r="$r (dirty)"
+  echo "$r"
+}
+# A command in the box, in the snapshot, with the box's display and the scene verbs on PATH.
+bexec() { local item=$1; shift; docker exec -i -w /home/box "$(cname "$item")" bash -c '. /tmp/display.env; export PATH=/opt/box/bin:$PATH; cd ~/src 2>/dev/null; exec "$@"' bexec "$@"; }
+# Free, or exit 75 ("busy") with nothing changed: the locks a verb is about to take.
+free_or_busy() { local item=$1; shift; local l; for l in "$@"; do bexec "$item" /opt/box/exclusive.sh --free "$l" || exit 75; done; }
+
+# The worktree into the box: its history as a git bundle (docker cp: the box has no network),
+# then the file list sync.sh copies from /work: what git tracks or would track (not ignored).
+# The same files `git status` reports, so the run's stamp (.worktree-rev, "(dirty)") says
+# what the box has. Under the box's src lock.
+send_bundle() {
+  local item=$1 wt=$2 b
+  b=$(mktemp -d)
+  git -C "$wt" bundle create "$b/worktree.bundle" HEAD --tags >/dev/null 2>&1 || : >"$b/worktree.bundle"
+  docker cp -q "$b/worktree.bundle" "$(cname "$item"):/tmp/worktree.bundle"
+  rm -rf "$b"
+}
+files_of() { git -C "$1" ls-files -z --cached --others --exclude-standard; }
+send_worktree() { # send_worktree <item> <worktree> <rev>
+  local item=$1 wt=$2 rev=$3
+  free_or_busy "$item" src
+  send_bundle "$item" "$wt"
+  files_of "$wt" | bexec "$item" /opt/box/exclusive.sh src sync /opt/box/sync.sh "$rev"
+}
+
+cmd_build() {
+  need_docker
+  docker build "$@" --build-context "src=$REPO_DIR" -t "$IMAGE" "$BOX_DIR" && echo "image: $IMAGE"
+}
+
+cmd_up() {
+  local item=${1:-} wt=${2:-}
+  check_item "$item"; [ -n "$wt" ] && [[ "$wt" != --* ]] || die "usage: box up <item> <worktree>"
+  [ -d "$wt" ] || die "no worktree $wt"
+  wt=$(cd "$wt" && pwd)
+  # A checkout from before the app side (herdr-app/) still has the TUI side's manifest.
+  [ -f "$wt/Cargo.toml" ] && { [ -d "$wt/herdr-app/mods" ] || [ -f "$wt/herdr-plugin.toml" ]; } || die "$wt isn't a herdr-gitview checkout"
+  need_docker
+  if docker inspect "$(cname "$item")" >/dev/null 2>&1; then
+    [ "$(worktree_of "$item")" = "$wt" ] && running "$item" && { echo "box $item is already up ($wt)"; return 0; }
+    die "box $item already exists for $(worktree_of "$item") (box down $item first)"
+  fi
+  docker image inspect "$IMAGE" >/dev/null 2>&1 || { info "no image yet: building it"; cmd_build; }
+  mkdir -p "$PROOF_ROOT/$item"
+  # No capabilities, no privilege gain, a cap on processes: what runs in it is untrusted.
+  docker run -d --name "$(cname "$item")" --label "$LABEL" --network none --cpus "$CPUS" --memory "$MEMORY" \
+    --init --pids-limit 4096 --cap-drop ALL --security-opt no-new-privileges \
+    --shm-size 512m -v "$wt:/work:ro" "$IMAGE" >/dev/null
+  # From here a failure removes the half-made box, so `box up` can simply run again.
+  trap 'docker rm -f "$(cname "$item")" >/dev/null 2>&1' EXIT
+  for _ in $(seq 50); do docker logs "$(cname "$item")" 2>&1 | grep -q '^ready' && break; sleep 0.2; done
+  docker logs "$(cname "$item")" 2>&1 | grep -q '^ready' || { docker logs "$(cname "$item")" >&2; die "box $item didn't start"; }
+  local rev; rev=$(rev_of "$wt")
+  send_worktree "$item" "$wt" "$rev" >&2
+  trap - EXIT
+  echo "ready: box $item ($wt at $rev); proof in $PROOF_ROOT/$item"
+}
+
+cmd_sync() {
+  local item=${1:-}; check_item "$item"; need_box "$item"
+  local wt; wt=$(worktree_of "$item"); send_worktree "$item" "$wt" "$(rev_of "$wt")"
+}
+
+# A run dir for <item>/<run>, made by the host: before/after need a clean worktree (or
+# --allow-dirty) and a new dir (or --replace). Every component is a real dir (refused when a
+# link). Prints the dir.
+new_run_dir() { # new_run_dir <item> <run> <rev> <replace> <dirty> <worktree>
+  local item=$1 run=$2 rev=$3 replace=$4 dirty=$5 wt=$6 dir p
+  dir="$PROOF_ROOT/$item/$run"
+  if [ "$run" = before ] || [ "$run" = after ]; then
+    [[ "$rev" != *dirty* ]] || [ -n "$dirty" ] || die "the worktree has changes; a $run run needs a clean one (commit, or --allow-dirty)"
+  fi
+  [ ! -e "$dir" ] || [ -n "$replace" ] || die "$dir exists (--replace to run it again)"
+  for p in "$PROOF_ROOT" "$PROOF_ROOT/$item" "$(dirname "$dir")" "$dir"; do
+    [ ! -L "$p" ] || die "$p is a link: refusing to write through it"
+  done
+  mkdir -p "$(dirname "$dir")"
+  rm -rf "$dir"; mkdir "$dir"
+  echo "$rev" >"$dir/.worktree-rev"
+  [[ "$rev" != *dirty* ]] || { git -C "$wt" diff HEAD >"$dir/dirty.diff"; git -C "$wt" status --porcelain >"$dir/dirty.status"; }
+  cmd_versions "$item" >"$dir/versions.txt"
+  echo "$dir"
+}
+# What a run wrote in the box (<out>) into <dir>/box: docker cp copies links as links and
+# never follows them, so a link the box made can't reach a host path.
+pull_out() { docker cp -q "$(cname "$1"):$2" "$3/box" 2>/dev/null || info "the run wrote nothing to pull"; }
+# A command in the box that an interrupt stops: `inbox <item> <lock> <cmd...>` runs it in the
+# background and waits, so a TERM or ^C here is taken at once (a foreground docker exec would
+# hold it until it ended). docker exec doesn't pass signals on, so the holder of <lock>
+# (exclusive.sh: the run's own pid) gets a TERM, its own trap cleans up (scene.sh: the app and
+# the core), and this waits for it. Returns the command's exit, 130 when interrupted.
+inbox() {
+  local item=$1 lock=$2 pid rc=0; shift 2
+  INTERRUPTED=
+  trap 'INTERRUPTED=1; docker exec "$(cname "$item")" sh -c '"'"'p=$(/opt/box/exclusive.sh --pid "$1"); [ -z "$p" ] || kill -TERM "$p"'"'"' _ "$lock" >/dev/null 2>&1' INT TERM
+  "$@" & pid=$!
+  while :; do wait "$pid" && rc=0 || rc=$?; kill -0 "$pid" 2>/dev/null || break; done
+  trap - INT TERM
+  [ -z "$INTERRUPTED" ] || rc=130
+  return $rc
+}
+
+scene_in_box() { # <item> <worktree> <run> <rev> <side> <secs>
+  files_of "$2" | bexec "$1" /opt/box/exclusive.sh display "scene $3" /opt/box/exclusive.sh src "scene $3" \
+    sh -c 'cd /home/box && /opt/box/sync.sh "$1" >&2 && exec /opt/box/scene.sh /tmp/scene.sh /home/box/out "$2" "$3" </dev/null' _ "$4" "$5" "$6" >&2
+}
+cmd_scene() {
+  local item=${1:-} scene=${2:-}; check_item "$item"
+  [ -n "$scene" ] && [[ "$scene" != --* ]] || die "usage: box scene <item> <scene.sh> --run <name> [--replace]"
+  shift 2
+  local run= replace= dirty= secs=30
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --run) [ $# -ge 2 ] || die "--run needs a name"; run=$2; shift ;;
+      --replace) replace=1 ;; --allow-dirty) dirty=1 ;;
+      --seconds) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || die "--seconds needs a number"; secs=$2; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  [ -n "$run" ] || die "--run <name> is required (e.g. before, after)"
+  check_run "$run"; [ -f "$scene" ] || die "no scene $scene"
+  local side; side=$(side_of "$scene")
+  need_box "$item"
+  free_or_busy "$item" display src
+  local wt rev dir rc=0
+  wt=$(worktree_of "$item"); rev=$(rev_of "$wt")
+  dir=$(new_run_dir "$item" "$run" "$rev" "$replace" "$dirty" "$wt")
+  cp "$scene" "$dir/scene.sh"
+  docker cp -q "$scene" "$(cname "$item"):/tmp/scene.sh"
+  send_bundle "$item" "$wt"
+  # A fresh snapshot (sync.sh), then the scene, holding both locks the whole time.
+  inbox "$item" display scene_in_box "$item" "$wt" "$run" "$rev" "$side" "$secs" || rc=$?
+  [ "$rc" -ne 75 ] || exit 75
+  pull_out "$item" /home/box/out "$dir"
+  echo "scene: $dir (exit $rc)"
+  return $rc
+}
+
+cmd_test() {
+  local item=${1:-}; check_item "$item"; shift; need_box "$item"
+  cmd_sync "$item" >/dev/null
+  inbox "$item" src bexec "$item" /opt/box/exclusive.sh src test /opt/box/test.sh "$@"
+}
+cmd_typecheck() {
+  local item=${1:-}; check_item "$item"; need_box "$item"
+  cmd_sync "$item" >/dev/null
+  inbox "$item" src bexec "$item" /opt/box/exclusive.sh src typecheck sh -c \
+    'cargo fmt --check && cargo clippy --offline --locked --all-targets --quiet -- -D warnings && echo "typecheck: clean"'
+}
+cmd_exec() {
+  local item=${1:-}; check_item "$item"; shift; need_box "$item"
+  [ "${1:-}" = -- ] && shift
+  [ $# -gt 0 ] || die "usage: box exec <item> -- <cmd...>"
+  bexec "$item" "$@"
+}
+cmd_ls() { docker ps -a --filter "label=$LABEL" --format '{{.Names}}\t{{.Status}}' | sed 's/^herdr-gitview-box-//'; }
+cmd_down() {
+  if [ "${1:-}" = --all ]; then docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -f >/dev/null; echo "all boxes removed"; return; fi
+  local item=${1:-}; check_item "$item"; docker rm -f "$(cname "$item")" >/dev/null 2>&1 && echo "box $item removed" || echo "no box $item"
+}
+cmd_versions() { # [item]: that box's image, else the default image
+  local image=$IMAGE
+  if [ -n "${1:-}" ]; then image=$(docker inspect -f '{{.Config.Image}}' "$(cname "$1")" 2>/dev/null) || die "no box $1"; fi
+  docker run --rm --network none --entrypoint sh "$image" -c 'echo "image: '"$image"'"; herdr-app --version; hc --version; herdr --version; vhs --version; rustc --version; nvim --version | head -1; git --version; echo "node $(node --version)"; . /etc/os-release; echo "$PRETTY_NAME $(uname -m)"'
+}
+
+case "${1:-}" in
+  build) shift; cmd_build "$@" ;;
+  sides) printf '%s\n' $SIDES ;;
+  up) shift; cmd_up "$@" ;;
+  sync) shift; cmd_sync "$@" ;;
+  test) shift; cmd_test "$@" ;;
+  typecheck) shift; cmd_typecheck "$@" ;;
+  scene) shift; cmd_scene "$@" ;;
+  exec) shift; cmd_exec "$@" ;;
+  ls) shift; cmd_ls ;;
+  down) shift; cmd_down "$@" ;;
+  versions) shift; cmd_versions "$@" ;;
+  ""|-h|--help|help) usage ;;
+  *) die "unknown verb $1 (box --help)" ;;
+esac
