@@ -429,23 +429,26 @@ impl Session {
 }
 
 /// The message an agent gets for a batch of review notes: each note's
-/// anchor and text, then the diff lines it was written against.
+/// anchor and text, then the diff lines it was written against. A note on
+/// a commit's diff says the commit, and one on deleted lines says its
+/// numbers are the old file's: neither is the working tree's code.
 pub fn notes_message(notes: &[app::Note]) -> String {
     let mut msg = String::new();
     for note in notes {
         // Multi-line notes keep their line breaks, but continuation
         // lines are indented so the anchor stays readable in the batch.
         let text = indent_continuations(&note.text);
-        if note.end == 0 {
-            msg.push_str(&format!("{} — {text}\n", note.file.display()));
-        } else {
-            msg.push_str(&format!(
-                "{}:{}-{} — {text}\n",
-                note.file.display(),
-                note.start,
-                note.end,
-            ));
+        let mut anchor = note.file.display().to_string();
+        if note.end != 0 {
+            anchor.push_str(&format!(":{}-{}", note.start, note.end));
+            if note.old_side {
+                anchor.push_str(" (old lines)");
+            }
         }
+        if let Some(commit) = &note.commit {
+            anchor.push_str(&format!(" in commit {commit}"));
+        }
+        msg.push_str(&format!("{anchor} — {text}\n"));
         if !note.snippet.is_empty() {
             msg.push_str("```diff\n");
             msg.push_str(&note.snippet);

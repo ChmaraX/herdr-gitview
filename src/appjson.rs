@@ -993,6 +993,13 @@ struct NoteIn {
     /// Written on the staged diff.
     #[serde(default)]
     cached: bool,
+    /// Written on this commit's diff (History), not the working tree.
+    #[serde(default)]
+    commit: Option<String>,
+    /// "old": the lines are the old file's (only deleted lines were
+    /// selected); else the new file's.
+    #[serde(default)]
+    side: Option<String>,
 }
 
 fn notes(raw: &str) -> Result<String> {
@@ -1008,6 +1015,8 @@ fn notes(raw: &str) -> Result<String> {
             text: n.text,
             snippet: n.snippet,
             cached: n.cached,
+            commit: n.commit.filter(|c| !c.is_empty()),
+            old_side: n.side.as_deref() == Some("old"),
         })
         .collect();
     Ok(crate::preview::session::notes_message(&notes))

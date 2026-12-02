@@ -5,6 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { iconButton, noteLines, pathLabel } from "./chrome.js";
 import { removeNotes } from "./shared.js";
+import { openCommit } from "./history.js";
 
 export const NOTE_ROW = 44;
 
@@ -24,13 +25,16 @@ export function deleteNote(v, note) {
 // The section a note was written in (notes from before `section`: by side).
 const noteSection = (note) => note.section ?? (note.cached ? "staged" : "changes");
 
-// The note's file in the diff pane, its cursor on the note: the side it was
-// written on, else (staged or unstaged since) wherever the file is now.
+// Historical notes reopen their commit; working notes use their saved
+// section, else wherever the file is now. Keep the anchor's line side.
 export function jumpToNote(v, note, cx) {
   if (!note || !v.work) return;
+  const end = note.end || note.start || null;
+  const line = end && note.side === "old" ? { o: end } : end;
+  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7) }, cx, { path: note.file, line });
   const row = v.work.findFile(note.file, noteSection(note)) ?? v.work.findFile(note.file);
   if (!row) return v.flash.set(`${note.file} has no changes now`);
-  v.setMode("files", cx, { row, line: note.end || note.start || null });
+  v.setMode("files", cx, { row, line });
 }
 
 // ctx: {t, selected (index), hover (id), focused, onClick(i, event, cx), onHover, onDelete}
@@ -58,7 +62,8 @@ export function noteRow(n, i, ctx) {
         .flex_1()
         .min_w(0)
         .gap(2)
-        .child(h_flex().min_w(0).child(pathLabel(t, n.file, { size: 12, grow: false })).child(div().flex_none().text_size(12).text_color(t.accent).child(`:${noteLines(n)}`)))
+        .child(h_flex().min_w(0).child(pathLabel(t, n.file, { size: 12, grow: false })).child(div().flex_none().text_size(12).text_color(t.accent).child(`:${noteLines(n)}`))
+          .when(Boolean(n.commit), (e) => e.child(div().flex_none().pl(6).text_size(11).font_family("JetBrains Mono").text_color(t.dim).child(`@${n.commit?.slice(0, 7)}`))))
         .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(n.text.split("\n")[0])),
     )
     .when(tools, (e) => e.child(iconButton(t, `note-del-${n.id}`, "x", "Delete note (d)", (cx) => ctx.onDelete(n, cx))));
