@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0](https://github.com/ChmaraX/herdr-gitview/compare/v0.6.0...v0.7.0) (2026-12-02)
+
+
+### Features
+
+* **app:** opt-in vim motions in the diff pane ([#40](https://github.com/ChmaraX/herdr-gitview/issues/40)) ([e4b4686](https://github.com/ChmaraX/herdr-gitview/commit/e4b4686c445938477ec73256c76b7398b70dcf16))
+* **box:** build the dependencies of the worktree a box runs (deps-&lt;hash&gt; images) ([#50](https://github.com/ChmaraX/herdr-gitview/issues/50)) ([e2e71d5](https://github.com/ChmaraX/herdr-gitview/commit/e2e71d562172de30c30ddf093e5a83ff694d40f1))
+* **notes:** review notes on a commit's diff ([#38](https://github.com/ChmaraX/herdr-gitview/issues/38)) ([208847c](https://github.com/ChmaraX/herdr-gitview/commit/208847c0ea1acdfb348ba164c1002d2cb19e8999))
+
+
+### Bug Fixes
+
+* **gitview:** keep the commit box focused after c in the cmd-g tab ([#49](https://github.com/ChmaraX/herdr-gitview/issues/49)) ([1cfdb8a](https://github.com/ChmaraX/herdr-gitview/commit/1cfdb8afd640edd6bfe77bf2783232693332d5ae))
+* **gitview:** open the editor at the diff pane's width ([#45](https://github.com/ChmaraX/herdr-gitview/issues/45)) ([c63d67b](https://github.com/ChmaraX/herdr-gitview/commit/c63d67b41ba54f572d4823a59602a6f34ec52189))
+
 ## [0.6.0](https://github.com/ChmaraX/herdr-gitview/compare/v0.5.0...v0.6.0) (2026-11-14)
 
 
