@@ -11,7 +11,6 @@ import { focused, panes, spaces } from "herdr";
 import { run } from "./telemetry.js";
 import { isOwnTab, ownTab } from "./shared.js";
 import { diffPane, location, onScreen, panelState } from "./layout.js";
-import { takeKeyboard } from "./modkit.js";
 
 // ---- the list ------------------------------------------------------------------
 
@@ -25,6 +24,8 @@ const PANEL = {
   opensDiffPane: true,
   closesForHerdrNvim: true,
   takesKeyboard: false,
+  // A layout block, not a pane: the app's focus reaches it only by pane.go.
+  hasAppFocus: () => false,
   frame: (e, t, focused) => e.rounded(10).overflow_hidden().border_1().border_color(focused ? t.accent : t.border),
   cycle: () => new PanelCycle(),
   // The keyboard and the app's focus together, the one way the app has for
@@ -60,14 +61,22 @@ const tabList = (p) => ({
   showsFirstFile: true, // its pane opens with it: the first file shows at once
   frame: (e) => e,
   cycle: () => null,
-  // cmd-g's list is a pane: the app's focus onto it, then its handle.
+  // The app's focus ring is on the list's own pane already.
+  hasAppFocus: () => {
+    const me = ownPane(p);
+    return Boolean(me) && focused()?.pane === me.pane;
+  },
+  // cmd-g's list is a pane: the app's focus onto it, then the keys
+  // (GitList.takeKeysBack: the rows or the commit message).
   focusSelf: (list, cx) => {
-    const me = panes().find((x) => x.tab === p.tab && x.mod === "gitview");
+    const me = ownPane(p);
     if (me) run("pane.focus", { pane: me.pane });
     list.viaApp = true;
-    takeKeyboard(list, cx);
+    list.takeKeysBack(cx, me?.pane);
   },
 });
+
+const ownPane = (p) => panes().find((x) => x.tab === p.tab && x.mod === "gitview");
 
 // `p`: the copy's props, from its init.
 export const listPlacement = (p) => (p?.own || p?.cwd ? tabList(p) : PANEL);
