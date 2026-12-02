@@ -51,6 +51,10 @@
 // - "gitview.paneWidth": px: the diff pane's last width (a new one lays out
 //   at it right away).
 // - "gitview.tree": the list shows folders as a tree.
+// - "gitview.vim": the diff pane's vim motions are on (V or its footer's
+//   switch; off by default; vim.js).
+// - "gitview.vim.relative": false: the diff pane's gutter shows absolute
+//   numbers with vim on (`:set nornu`); relative otherwise.
 // - "gitview.own": {<space>: <tab>}: the space's gitview tab (cmd-g).
 // - "gitview.origins": {<space>: <tab>}: where cmd-g was pressed (it goes
 //   back there).
@@ -142,6 +146,11 @@ export function treeMode() {
 export function setTreeMode(on) {
   setShared("gitview.tree", Boolean(on));
 }
+
+export const vimOn = () => shared("gitview.vim") === true;
+export const setVim = (on) => setShared("gitview.vim", Boolean(on));
+export const relativeOn = () => vimOn() && shared("gitview.vim.relative") !== false;
+export const setRelative = (on) => setShared("gitview.vim.relative", Boolean(on));
 
 export function origins() {
   return shared("gitview.origins") ?? {};

@@ -10,7 +10,9 @@
 // saves, esc cancels); enter opens nvim at the cursor (on a fold: unfolds);
 // s/u/x stage, unstage, discard the file; J/K next/previous file of the
 // list; m Diff or Preview (markdown, images, SVGs: preview.js); p sends the
-// notes; esc clears. Commands: `gitview-diff.key:<key>`, `gitview-diff.note:<text>`,
+// notes; esc clears. V (or the footer's switch) adds vim motions, off by
+// default (vim.js: counts, gg, :<line>, ]c, ctrl-d/u, zz, 0/$, y, /search,
+// relative numbers). Commands: `gitview-diff.key:<key>`, `gitview-diff.note:<text>`,
 // `gitview-diff.drag:<line>:<line>`, `gitview-diff.close`.
 
 import { View, div } from "gpui-kit";
@@ -20,7 +22,7 @@ import { Tracer, run } from "./telemetry.js";
 import { gv, message } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, removeNotes, setCursor, setPreviewOff, takesNotes, viewIn } from "./shared.js";
+import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, relativeOn, removeNotes, setCursor, setPreviewOff, setVim, takesNotes, viewIn, vimOn } from "./shared.js";
 import { diffPane } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, keyEvent, keyName, takeKeyboard } from "./modkit.js";
 import { panePlacement } from "./placement.js";
@@ -31,6 +33,7 @@ import { diffHeader, footer } from "./chrome.js";
 import { actionFor, chipsOf, toggleKeys } from "./keymap.js";
 import { loadPreview, previewBody, previewKind } from "./preview.js";
 import * as diffs from "./diffview.js";
+import { VIM_KEYS, Vim } from "./vim.js";
 
 const EMPTY = { rows: [] };
 // One column's width (px) before the probe measures it (JetBrains Mono at
@@ -50,7 +53,8 @@ const diffShown = (v) => !v.inPreview();
 const KEYS = [
   { caps: ["j", "k"], label: "move", on: { j: inDiff((v) => v.line(1)), down: inDiff((v) => v.line(1)), k: inDiff((v) => v.line(-1)), up: inDiff((v) => v.line(-1)) } },
   { caps: ["pageup", "pagedown"], label: "a page", on: { pagedown: inDiff((v) => v.line(v.page())), space: inDiff((v) => v.line(v.page())), pageup: inDiff((v) => v.line(-v.page())) } },
-  { caps: ["g", "G"], label: "top / bottom", on: { g: inDiff((v) => v.line(-Infinity)), home: inDiff((v) => v.line(-Infinity)), G: inDiff((v) => v.line(Infinity)), end: inDiff((v) => v.line(Infinity)) } },
+  // With vim on, g waits for gg: the card lists VIM_KEYS' gg / G instead.
+  { caps: ["g", "G"], label: "top / bottom", when: () => !vimOn(), on: { g: inDiff((v) => v.line(-Infinity)), home: inDiff((v) => v.line(-Infinity)), G: inDiff((v) => v.line(Infinity)), end: inDiff((v) => v.line(Infinity)) } },
   { caps: ["h", "l"], label: "scroll sideways", on: { h: inDiff((v) => v.sideways(-1)), left: inDiff((v) => v.sideways(-1)), l: inDiff((v) => v.sideways(1)), right: inDiff((v) => v.sideways(1)) } },
   { caps: ["s"], label: "stage", rank: 1, on: { s: (v, cx) => v.act("stage", cx) } },
   { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
@@ -63,7 +67,8 @@ const KEYS = [
   { caps: ["p"], label: "send notes", rank: 9, on: { p: (v, cx) => v.send(cx) } },
   { caps: ["r"], label: "reload", on: { r: (v, cx) => v.reload(cx) } },
   { caps: ["escape"], label: "clear the selection", on: { escape: (v) => { v.anchor = null; } } },
-  { caps: ["?"], label: "all keys", on: { "?": (v) => toggleKeys("gitview: the diff pane", [{ title: "Diff pane", table: KEYS }], v) } },
+  { caps: ["V"], label: "vim motions on / off (this pane)", on: { V: (v) => v.toggleVim() } },
+  { caps: ["?"], label: "all keys", on: { "?": (v) => toggleKeys("gitview: the diff pane", [{ title: "Diff pane", table: KEYS }, ...(vimOn() ? [{ title: "Vim motions (diff pane only; V: off)", table: VIM_KEYS }] : [])], v) } },
 ];
 const NOTE_KEYS = [{ caps: ["enter"], label: "save the note", rank: 1, on: {} }, { caps: ["escape"], label: "cancel", rank: 2, on: {} }];
 
@@ -87,6 +92,8 @@ export default class GitDiff extends View {
     this.diff = EMPTY;
     this.cursor = 0;
     this.anchor = null;
+    this.vim = new Vim();
+    this.vimWas = vimOn(); // the switch as the last key saw it (a flip elsewhere drops what's pending)
     this.dragging = false;
     this.unfold = false;
     this.width = shared("gitview.paneWidth") ?? 0; // the last pane's: a new pane lays out right away
@@ -166,6 +173,7 @@ export default class GitDiff extends View {
       this.anchor = null;
       this.unfold = false;
       this.pendingNote = null;
+      this.vim.reset(); // a count or `:` typed for the old file
       this.switchedAt = Date.now();
       cx.spawn(async (cx) => { await cx.sleep(160); cx.notify(); });
     }
@@ -512,17 +520,38 @@ export default class GitDiff extends View {
 
   key(e, cx) {
     const k = keyName(e);
-    if (!k) return false;
     if (this.pendingNote) {
       if (k !== "escape") return false; // the composer types
       this.pendingNote = null;
       this.focusHere(cx);
       return true;
     }
+    this.syncVim();
+    if (vimOn() && this.vim.key(this, e, k, cx)) return true;
+    if (!k) return false;
     const act = actionFor([KEYS], k);
     if (!act) return false;
     act(this, cx);
     return true;
+  }
+
+  // V and the footer's switch: vim motions on or off (vim.js).
+  toggleVim() {
+    this.vim.reset();
+    setVim(!vimOn());
+    this.vimWas = vimOn();
+  }
+
+  // The switch flipped elsewhere (another pane's V): what was pending goes.
+  syncVim() {
+    if (vimOn() === this.vimWas) return;
+    this.vimWas = vimOn();
+    this.vim.reset();
+  }
+
+  // A message in the footer for a moment (vim.js).
+  say(text) {
+    this.flash.set(text);
   }
 
   unfoldAll(cx) {
@@ -557,6 +586,7 @@ export default class GitDiff extends View {
 
   down(index, e, cx) {
     this.focusHere(cx);
+    this.vim.reset();
     this.flash.clear();
     if (this.diff.rows[index]?.k === "fold") return this.unfoldAll(cx);
     this.cursor = index;
@@ -673,6 +703,7 @@ export default class GitDiff extends View {
     const ctx = {
       t,
       cursor: this.cursor,
+      relative: relativeOn(),
       selection: this.selection(),
       focused,
       composer: this.composer,
@@ -729,9 +760,10 @@ export default class GitDiff extends View {
         cx.notify();
       })
       .on_key_down((e, cx) => {
+        const said = this.flash.at;
         if (!this.key(e, cx)) return;
         this.tr.line("input", { key: e.key, shift: Boolean(e.modifiers?.shift), file: this.view?.path ?? null, cursor: this.cursor });
-        this.flash.clear();
+        if (this.flash.at === said) this.flash.clear(); // the key's own message stays
         cx.stop_propagation();
         cx.notify();
       })
@@ -743,10 +775,12 @@ export default class GitDiff extends View {
       .child(body)
       .child(footer(t, {
         flash: this.flash.text,
+        prompt: (this.syncVim(), vimOn() ? this.vim.prompt() : null),
         chips: this.view ? chipsOf([this.pendingNote ? NOTE_KEYS : KEYS], this) : [], // nothing shown: no keys for it
         width: this.width,
         onKeys: (cx) => { KEYS.at(-1).on["?"](this, cx); },
         id: "gitview-diff-keys-button",
+        toggle: { id: "gitview-diff-vim", cap: "V", label: "vim", on: vimOn(), tooltip: vimOn() ? "Vim motions on (V or click: off)" : "Vim motions off (V or click: on)", onClick: () => this.toggleVim() },
       }));
   }
 }
