@@ -114,7 +114,7 @@ export function entryOf({ file, section }) {
 
 // What the diff pane shows for one file: everything it needs to load the
 // diff, stage it and send notes about it, without the list.
-// `where`: {root, on, base, commit, short}.
+// `where`: {root, on, base, commit, short, subject}.
 export function viewOf(entry, where) {
   return {
     root: where.root,
@@ -122,6 +122,7 @@ export function viewOf(entry, where) {
     base: entry.section === "branch" ? where.base ?? null : null,
     commit: where.commit ?? null,
     short: where.short ?? null,
+    subject: where.subject ?? null,
     ...entry,
     scope: scopeLabel(entry, where),
   };

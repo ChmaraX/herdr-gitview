@@ -429,18 +429,21 @@ impl Session {
 }
 
 /// The message an agent gets for a batch of review notes: each note's
-/// anchor and text, then the diff lines it was written against.
+/// anchor and text, then the diff lines it was written against. An anchor
+/// whose numbers aren't the file on disk says what they count:
+/// `a.rs:7-8 (removed lines of origin/main @ 0123456) — …`.
 pub fn notes_message(notes: &[app::Note]) -> String {
     let mut msg = String::new();
     for note in notes {
         // Multi-line notes keep their line breaks, but continuation
         // lines are indented so the anchor stays readable in the batch.
         let text = indent_continuations(&note.text);
+        let lines = note_lines(&note.lines);
         if note.end == 0 {
-            msg.push_str(&format!("{} — {text}\n", note.file.display()));
+            msg.push_str(&format!("{}{lines} — {text}\n", note.file.display()));
         } else {
             msg.push_str(&format!(
-                "{}:{}-{} — {text}\n",
+                "{}:{}-{}{lines} — {text}\n",
                 note.file.display(),
                 note.start,
                 note.end,
@@ -454,6 +457,34 @@ pub fn notes_message(notes: &[app::Note]) -> String {
     }
 
     msg
+}
+
+/// What a note's line numbers count, for its anchor (empty: the file on disk).
+fn note_lines(lines: &app::NoteLines) -> String {
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    match lines {
+        app::NoteLines::Current => String::new(),
+        app::NoteLines::RemovedIndex => " (removed lines, numbered as in the index)".into(),
+        app::NoteLines::RemovedHead => " (removed lines, numbered as in HEAD)".into(),
+        app::NoteLines::RemovedBase(Some(b)) => format!(
+            " (removed lines, numbered as in {} @ {})",
+            b.label,
+            short(&b.merge_base)
+        ),
+        app::NoteLines::RemovedBase(None) => {
+            " (removed lines, numbered as in the base branch)".into()
+        }
+        app::NoteLines::Commit {
+            sha,
+            removed: false,
+        } => {
+            format!(" (commit {}, numbered as in that commit)", short(sha))
+        }
+        app::NoteLines::Commit { sha, removed: true } => format!(
+            " (commit {}, removed lines, numbered as in its parent)",
+            short(sha)
+        ),
+    }
 }
 
 /// Keep a note's line breaks but indent everything after the first line, so

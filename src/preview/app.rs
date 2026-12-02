@@ -37,6 +37,27 @@ pub struct Note {
     /// Whether this note was written against the staged (cached) diff, so
     /// re-showing it later (notes view) picks the same side.
     pub cached: bool,
+    /// What `start..end` counts (the TUI's notes: the file on disk, or the
+    /// index for a staged note).
+    pub lines: NoteLines,
+}
+
+/// What a note's line numbers count. The agent reads them as lines of the
+/// file on disk unless the message says otherwise (`notes_message`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum NoteLines {
+    /// New-side lines: the file on disk (the index, for a staged note).
+    #[default]
+    Current,
+    /// Removed lines of the unstaged diff: the index's numbers.
+    RemovedIndex,
+    /// Removed lines of the staged diff: HEAD's numbers.
+    RemovedHead,
+    /// Removed lines of "vs base": the merge-base's numbers (`None`: not
+    /// known when the note was written).
+    RemovedBase(Option<crate::ipc::BranchBase>),
+    /// A commit's diff: its parent's numbers for `removed` lines, else its own.
+    Commit { sha: String, removed: bool },
 }
 
 /// A popup the run loop should open on our behalf.
@@ -855,6 +876,7 @@ impl PreviewApp {
             text: String::new(),
             snippet,
             cached: req.cached,
+            lines: NoteLines::Current,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();
@@ -942,6 +964,7 @@ impl PreviewApp {
             text: String::new(),
             snippet: String::new(),
             cached: req.cached,
+            lines: NoteLines::Current,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();
