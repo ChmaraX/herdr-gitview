@@ -149,6 +149,17 @@ fn discard_restores_the_file_and_notes_render_the_agent_message() {
         msg["message"],
         "base.txt:2-3 — why?\n  really\n```diff\n+x\n```\n"
     );
+
+    // A note on a commit's diff (the app's History) names the commit; one on
+    // deleted lines says its numbers are the old file's.
+    let notes = r#"[{"file":"base.txt","start":2,"end":2,"text":"why drop it?","snippet":"-two\n","commit":"abc1234","side":"old"},
+                    {"file":"base.txt","start":0,"end":0,"text":"whole","commit":"abc1234","side":"new"}]"#;
+    let msg = gv(&repo.dir, &["notes", notes]);
+    assert_eq!(
+        msg["message"],
+        "base.txt:2-2 (old lines) in commit abc1234 — why drop it?\n```diff\n-two\n```\n\
+         base.txt in commit abc1234 — whole\n"
+    );
 }
 
 #[test]

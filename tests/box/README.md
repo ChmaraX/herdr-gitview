@@ -26,6 +26,9 @@ tests/box/box exec pr-41 -- git log -1    # anything, in the box's copy of the w
 tests/box/box down pr-41
 ```
 
+The crates follow the worktree: `up` runs on `herdr-gitview-box:deps-<hash of Cargo.toml + Cargo.lock>`, and builds it (about 1 min, only those two files as context) when a PR's lockfile differs from main's.
+Main's image and the 4 newest other `deps-*` images are kept; older ones are pruned.
+
 `tests/box/box --help` lists every command. `up`, `sync`, `test` and `typecheck` are the same for
 both sides: one box, one build, the whole test suite. `sync` copies the worktree in again; `test`,
 `typecheck` and `scene` do it themselves. A failing test prints one line

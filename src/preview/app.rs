@@ -28,7 +28,8 @@ pub use crate::ipc::ShowReq;
 pub struct Note {
     pub id: u64,
     pub file: PathBuf,
-    /// New-file line range; 0-0 = whole file (list-side note).
+    /// Line range, new-file numbers unless `old_side`; 0-0 = whole file
+    /// (list-side note).
     pub start: u32,
     pub end: u32,
     pub text: String,
@@ -37,6 +38,11 @@ pub struct Note {
     /// Whether this note was written against the staged (cached) diff, so
     /// re-showing it later (notes view) picks the same side.
     pub cached: bool,
+    /// Written on this commit's diff (the app's History), not the working tree.
+    pub commit: Option<String>,
+    /// `start`-`end` are the old file's line numbers (only deleted lines
+    /// were selected).
+    pub old_side: bool,
 }
 
 /// A popup the run loop should open on our behalf.
@@ -855,6 +861,8 @@ impl PreviewApp {
             text: String::new(),
             snippet,
             cached: req.cached,
+            commit: None,
+            old_side: false,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();
@@ -942,6 +950,8 @@ impl PreviewApp {
             text: String::new(),
             snippet: String::new(),
             cached: req.cached,
+            commit: None,
+            old_side: false,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();

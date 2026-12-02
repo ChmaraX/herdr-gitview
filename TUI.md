@@ -213,7 +213,7 @@ scroll_down scroll_up`.
   work for plain editing; you close them yourself.
 - **Notes live in memory** - closing the view discards unsent notes.
 - **Notes attach to working-tree changes** - you can't annotate historical
-  commits.
+  commits here (the Herdr app's gitview can).
 - Native floating dialogs need herdr ≥ 0.7.4; older versions get in-pane
   overlays.
 
