@@ -22,6 +22,7 @@ import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView,
 import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
 import { listPlacement } from "./placement.js";
+import { resolveSessionDir } from "./session.js";
 import { staleWhy } from "./notice.js";
 import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, setEditor } from "./editors.js";
 import { FileList } from "./filelist.js";
@@ -113,6 +114,14 @@ export default class GitList extends View {
       if (here || Date.now() - (this.statusAt ?? 0) >= 10000) this.refresh(cx, { poll: true, why: "poll" });
     });
     cx.timer.every(10000, (cx) => { if (!this.ctx?.on && this.place.shown() && Date.now() - (this.statusAt ?? 0) > 30000) this.refresh(cx, { poll: true, why: "poll" }); });
+    // The panel follows an OpenCode session that OpenCode moved into another
+    // worktree: the session folder, not the pane's process folder.
+    cx.timer.every(500, (cx) => {
+      if (!this.place.shown()) return;
+      resolveSessionDir({ local: !this.ctx?.on }).then((changed) => {
+        if (changed) this.refresh(cx);
+      }).catch(() => {});
+    });
     commandLoop(cx, { tr: this.tr, loads: this.loads, flash: this.flash, name: "gitview", before: (cx) => this.notice(cx), handle: (c, cx) => runCommand(this, c, cx) });
     if (this.place.takesKeyboard) this.focusList(cx);
   }

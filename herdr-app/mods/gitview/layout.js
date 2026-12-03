@@ -4,6 +4,7 @@
 
 import { focused, layout, panes, spaces, terminals } from "herdr";
 import { isOwnTab, machineOf } from "./shared.js";
+import { sessionDir } from "./session.js";
 import { run } from "./telemetry.js";
 
 // The tab's diff pane, if it has one.
@@ -98,8 +99,12 @@ export function location(keep) {
   // it): the place stays.
   const nvim = pane?.terminal && herdrNvimPanes(f.tab).some((p) => p.pane === pane.pane);
   if (keep && keep.tab === f?.tab && ((pane && !pane.terminal) || nvim || (!f?.pane && !f?.terminal))) return keep;
+  // An OpenCode session can live outside the pane's process folder: OpenCode
+  // moves it into a worktree without changing the pane cwd. Use the session
+  // folder when the resolver knows it. A remote space keeps the pane folder.
+  const agent = on === null && f?.terminal ? sessionDir(f.terminal) : null;
   return {
-    cwd: pane?.cwd || f?.cwd || space?.folder || null,
+    cwd: agent || pane?.cwd || f?.cwd || space?.folder || null,
     on,
     space: space?.id ?? null,
     tab: f?.tab ?? null,
