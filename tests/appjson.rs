@@ -762,6 +762,7 @@ fn branch_scope_and_history_before_the_first_commit_say_so() {
 /// the repo boundary and disclose unrelated local content. Covers the
 /// relative and absolute cases and confirms the git-object sides are
 /// unaffected.
+#[cfg(unix)]
 #[test]
 fn a_worktree_symlink_to_an_outside_file_is_not_dereferenced() {
     use std::os::unix::fs::symlink;

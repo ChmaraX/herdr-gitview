@@ -14,6 +14,8 @@
 //!   taken as "no bracketed paste", or no replay at all blamed on the
 //!   program rather than reported as an unknown mode;
 //! - `--submit` doesn't go through `hc send`, or sends trailing newlines.
+// The fake hc is a Python script run by its shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 

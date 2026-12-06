@@ -50,8 +50,7 @@ impl App {
         let home = std::env::var_os("HERDR_APP_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
+                crate::platform::home_dir()
                     .unwrap_or_default()
                     .join(".config/herdr-app")
             });

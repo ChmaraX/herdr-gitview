@@ -36,7 +36,7 @@ pub fn git_bin() -> &'static OsStr {
                 .or_else(|| std::fs::read_link("/var/db/xcode_select_link").ok())
                 .unwrap_or_else(|| "/Library/Developer/CommandLineTools".into());
             let real = developer.join("usr/bin/git");
-            if crate::editor::executable(&real) {
+            if crate::platform::is_executable(&real) {
                 return real.into_os_string();
             }
         }
@@ -408,8 +408,8 @@ impl Machine {
 const FINGERPRINT: &str = concat!(
     worktree_sh!(),
     r#"for f; do kind "$f"; case $k in F) printf 1;; L) printf L;; *) printf 0;; esac; done; echo
-for f; do kind "$f"; if [ $k = F ]; then printf '%s\n' "$f"; fi; done | "${GITVIEW_GIT_BIN:-git}" hash-object --no-filters --stdin-paths
-for f; do kind "$f"; if [ $k = L ]; then target "$f" | "${GITVIEW_GIT_BIN:-git}" hash-object --stdin || exit 1; fi; done"#
+for f; do kind "$f"; if [ $k = F ]; then printf '%s\n' "$f"; fi; done | git hash-object --no-filters --stdin-paths
+for f; do kind "$f"; if [ $k = L ]; then target "$f" | git hash-object --stdin || exit 1; fi; done"#
 );
 
 impl Machine {
@@ -421,6 +421,9 @@ impl Machine {
     /// One that can't be told (a failed call, a newline in the name) is a
     /// value never given before, so it never looks unchanged.
     pub fn fingerprints(&self, dir: &Path, paths: &[&Path]) -> Vec<String> {
+        if *self == Machine::Local {
+            return fingerprints_local(dir, paths);
+        }
         let mut out = Vec::with_capacity(paths.len());
         for (names, asked) in batches(paths) {
             let mut argv = vec!["sh", "-c", FINGERPRINT, "sh"];
@@ -428,11 +431,7 @@ impl Machine {
             let answer = if asked.is_empty() {
                 None
             } else {
-                let mut cmd = self.command(dir, &argv, Run::default());
-                if *self == Machine::Local {
-                    cmd.env("GITVIEW_GIT_BIN", git_bin());
-                }
-                self.output(cmd, "fingerprints")
+                self.output(self.command(dir, &argv, Run::default()), "fingerprints")
                     .ok()
                     .filter(|o| o.status.success())
                     .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -447,6 +446,82 @@ impl Machine {
         }
         out
     }
+}
+
+/// [`Machine::fingerprints`] here, the twin of [`FINGERPRINT`] without a
+/// shell: [`worktree_entry`] tells files from links, one `git hash-object
+/// --no-filters --stdin-paths` ids the files, `git hash-object --stdin` each
+/// link's target text.
+fn fingerprints_local(dir: &Path, paths: &[&Path]) -> Vec<String> {
+    let entries: Vec<WorktreeEntry> = paths.iter().map(|p| worktree_entry(dir, p)).collect();
+    let files: Vec<&Path> = paths
+        .iter()
+        .zip(&entries)
+        .filter(|(_, e)| matches!(e, WorktreeEntry::File(..)))
+        .map(|(p, _)| *p)
+        .collect();
+    let mut file_ids = hash_files(dir, &files).map(Vec::into_iter);
+    entries
+        .into_iter()
+        .map(|e| match e {
+            WorktreeEntry::Missing => "-".to_string(),
+            WorktreeEntry::File(..) => file_ids
+                .as_mut()
+                .and_then(Iterator::next)
+                .unwrap_or_else(unknown),
+            WorktreeEntry::Link(target) => hash_bytes(dir, &target).unwrap_or_else(unknown),
+        })
+        .collect()
+}
+
+/// The git ids of `files` (relative to `dir`), in order; `None` when git
+/// fails or a name can't be passed on a line.
+fn hash_files(dir: &Path, files: &[&Path]) -> Option<Vec<String>> {
+    if files.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut input = String::new();
+    for f in files {
+        let name = f.to_str()?;
+        if name.contains('\n') {
+            return None;
+        }
+        input.push_str(name);
+        input.push('\n');
+    }
+    let ids = git_hash(
+        dir,
+        &["hash-object", "--no-filters", "--stdin-paths"],
+        input.as_bytes(),
+    )?;
+    let ids: Vec<String> = ids.lines().map(str::to_string).collect();
+    (ids.len() == files.len()).then_some(ids)
+}
+
+/// The git id of a blob holding `bytes`.
+fn hash_bytes(dir: &Path, bytes: &[u8]) -> Option<String> {
+    git_hash(dir, &["hash-object", "--stdin"], bytes).map(|id| id.trim().to_string())
+}
+
+fn git_hash(dir: &Path, args: &[&str], input: &[u8]) -> Option<String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut cmd = Machine::Local.git(dir, args, Run::default());
+    crate::platform::quiet(&mut cmd);
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let input = input.to_vec();
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let out = child.wait_with_output().ok()?;
+    let _ = writer.join();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// `paths` as names, [`MEASURE_BATCH`] at a time, each batch with the names

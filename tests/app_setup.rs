@@ -12,6 +12,8 @@
 //! - a person's key replaced, or a retired key/mod removed that isn't ours;
 //! - an ambiguous copy guessed instead of refused, or a refused install
 //!   that already changed keys or removed retired mods.
+// The fake app is a Python script run by its shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 

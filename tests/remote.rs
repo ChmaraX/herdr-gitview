@@ -43,6 +43,8 @@
 //! - `json editor` there answered from this machine (its `PATH`, `$VISUAL`,
 //!   its system opener) instead of that machine's login shell, or broken
 //!   by what that shell's profile prints (a banner).
+// The fake machine is a bash shim run by its shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 

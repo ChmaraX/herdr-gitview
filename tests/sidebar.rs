@@ -12,6 +12,8 @@
 //! - the width not applied to the new pane;
 //! - the app asked for more than the split and the resize when the layout
 //!   document has the tab (its status costs a process per open).
+// The fakes are Python scripts run by their shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 

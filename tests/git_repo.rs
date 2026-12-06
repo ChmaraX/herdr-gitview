@@ -742,6 +742,7 @@ fn detached_head_falls_back_without_panicking() {
 /// worktree setups link back to their main checkout. `git status` exits 128
 /// with *no output* ("expected submodule path 'x' not to be a symbolic
 /// link"), which used to take the whole file list down with it.
+#[cfg(unix)]
 fn submodule_symlink_repo(name: &str) -> TempRepo {
     let t = fixture(name);
     let sha = t.repo.head_sha().unwrap();
@@ -758,6 +759,7 @@ fn submodule_symlink_repo(name: &str) -> TempRepo {
     t
 }
 
+#[cfg(unix)]
 #[test]
 fn status_survives_a_submodule_path_that_is_a_symlink() {
     let t = submodule_symlink_repo("status-submodule-symlink");
@@ -785,6 +787,7 @@ fn status_survives_a_submodule_path_that_is_a_symlink() {
     assert!(paths.contains(&".source".to_string()), "got {paths:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn auto_refresh_still_sees_changes_when_status_needs_the_fallback() {
     let t = submodule_symlink_repo("status-fallback-fingerprint");

@@ -13,6 +13,8 @@
 //!   it ignores submodules): the reply not saying so, the failing call paid
 //!   again when the caller passes the hint back, or a log line per status;
 //!   a plain repo said to need it.
+// The logging git is a shell script run by its shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 

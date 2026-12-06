@@ -93,9 +93,8 @@ fn rotate_if_needed(path: &Path, cap: u64) {
 pub fn state_dir() -> PathBuf {
     match std::env::var_os("HERDR_PLUGIN_STATE_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/tmp"))
+        None => crate::platform::home_dir()
+            .unwrap_or_else(std::env::temp_dir)
             .join(".local/state/herdr-gitview"),
     }
 }

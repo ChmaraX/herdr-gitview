@@ -122,15 +122,9 @@ fn kind_of(name: &str) -> Kind {
     }
 }
 
-/// `open -t` on macOS (the default text editor), `xdg-open` elsewhere when
-/// it's on `PATH`.
+/// The system's text opener ([`crate::platform::system_opener`]).
 fn system_opener() -> Option<Editor> {
-    let (argv, name) = if cfg!(target_os = "macos") {
-        let open = Path::new("/usr/bin/open");
-        executable(open).then(|| (vec![open.display().to_string(), "-t".to_string()], "open"))?
-    } else {
-        (vec![on_path("xdg-open")?], "xdg-open")
-    };
+    let (argv, name) = crate::platform::system_opener()?;
     Some(Editor {
         argv,
         kind: Kind::System,
@@ -233,8 +227,8 @@ fn local_paths(names: &[String]) -> Vec<(String, Option<String>)> {
     names
         .iter()
         .map(|n| {
-            let path = if n.contains('/') {
-                executable(Path::new(n)).then(|| n.clone())
+            let path = if crate::platform::is_path(n) {
+                crate::platform::is_executable(Path::new(n)).then(|| n.clone())
             } else {
                 on_path(n)
             };
@@ -245,15 +239,11 @@ fn local_paths(names: &[String]) -> Vec<(String, Option<String>)> {
 
 pub(crate) fn on_path(name: &str) -> Option<String> {
     let path = std::env::var_os("PATH")?;
+    let names = crate::platform::exe_candidates(name);
     std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_absolute() && executable(p))
+        .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
+        .find(|p| p.is_absolute() && crate::platform::is_executable(p))
         .map(|p| p.display().to_string())
-}
-
-pub(crate) fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// `s` split as a shell splits a word list: blanks separate words, quotes

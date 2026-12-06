@@ -1,4 +1,4 @@
-//! IPC between the two panes over a Unix domain socket.
+//! IPC between the two panes over a local socket (a Unix domain socket).
 //!
 //! Framing: one JSON object per `\n`-terminated line (`serde_json`).
 //! - **preview** is the listener: it binds the socket and accepts one client.
@@ -10,13 +10,15 @@
 //! the reader thread — the channel closing is how the app learns the peer went
 //! away.
 
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use interprocess::local_socket::prelude::*;
+use interprocess::local_socket::{GenericFilePath, ListenerOptions, Name, Stream};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -173,29 +175,58 @@ pub fn one_line(text: &str) -> String {
 
 /// One end of the IPC link: a write half plus an optional reader half.
 pub struct Conn {
-    writer: UnixStream,
+    writer: Shared,
     /// Taken by `spawn_reader`; `None` afterwards.
-    reader: Option<BufReader<UnixStream>>,
+    reader: Option<BufReader<Shared>>,
+}
+
+/// One stream, read on one thread and written on another (`&Stream` reads
+/// and writes).
+struct Shared(Arc<Stream>);
+
+impl Read for Shared {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
+/// The local socket the view file `sock` stands for.
+fn name_of(sock: &Path) -> std::io::Result<Name<'static>> {
+    sock.to_path_buf().to_fs_name::<GenericFilePath>()
 }
 
 impl Conn {
-    /// Preview side: unlink any stale socket, bind, and block until one client
-    /// connects.
+    /// Preview side: bind (replacing a stale socket from a crashed run), and
+    /// block until one client connects.
     pub fn listen(sock: &Path) -> Result<Conn> {
-        // A leftover socket file from a crashed run would make bind fail.
-        let _ = std::fs::remove_file(sock);
-        let listener = UnixListener::bind(sock)
+        let listener = name_of(sock)
+            .and_then(|name| {
+                ListenerOptions::new()
+                    .name(name)
+                    .try_overwrite(true)
+                    .create_sync()
+            })
             .with_context(|| format!("binding IPC socket {}", sock.display()))?;
-        let (stream, _addr) = listener.accept().context("accepting IPC client")?;
-        Conn::from_stream(stream)
+        let stream = listener.accept().context("accepting IPC client")?;
+        Ok(Conn::from_stream(stream))
     }
 
     /// List side: retry connecting every 100 ms until `timeout` elapses.
     pub fn connect_retry(sock: &Path, timeout: Duration) -> Result<Conn> {
         let deadline = Instant::now() + timeout;
         loop {
-            match UnixStream::connect(sock) {
-                Ok(stream) => return Conn::from_stream(stream),
+            match name_of(sock).and_then(Stream::connect) {
+                Ok(stream) => return Ok(Conn::from_stream(stream)),
                 Err(err) => {
                     if Instant::now() >= deadline {
                         return Err(anyhow::Error::new(err)).with_context(|| {
@@ -208,13 +239,13 @@ impl Conn {
         }
     }
 
-    fn from_stream(stream: UnixStream) -> Result<Conn> {
-        // Clone the fd so the reader thread and the writer can act independently.
-        let reader = BufReader::new(stream.try_clone().context("cloning IPC socket")?);
-        Ok(Conn {
-            writer: stream,
-            reader: Some(reader),
-        })
+    /// Share the stream so the reader thread and the writer act independently.
+    fn from_stream(stream: Stream) -> Conn {
+        let stream = Arc::new(stream);
+        Conn {
+            writer: Shared(Arc::clone(&stream)),
+            reader: Some(BufReader::new(Shared(stream))),
+        }
     }
 
     /// Serialize `msg` to one JSON line and flush it.
@@ -228,24 +259,30 @@ impl Conn {
         Ok(())
     }
 
+    /// A connected in-process pair over a real local socket, under a unique
+    /// name in the temp dir. Used by the scenario tests to wire the two
+    /// panes together directly.
+    pub fn pair() -> std::io::Result<(Conn, Conn)> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let sock = std::env::temp_dir().join(format!(
+            "gv-pair-{}-{}.sock",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let listener = ListenerOptions::new()
+            .name(name_of(&sock)?)
+            .try_overwrite(true)
+            .create_sync()?;
+        let client = Stream::connect(name_of(&sock)?)?;
+        let server = listener.accept()?;
+        Ok((Conn::from_stream(client), Conn::from_stream(server)))
+    }
+
     /// Move the reader half onto a background thread that decodes each line
     /// into `T` and pushes it into `tx`. Undecodable lines (e.g. a half-written
     /// frame) are logged and skipped; EOF or a dropped `tx` ends the thread.
     /// Returns the `Conn` so the caller can keep sending.
-    /// A connected in-process pair (real unix sockets, no filesystem path).
-    /// Used by the scenario tests to wire the two panes together directly.
-    pub fn pair() -> std::io::Result<(Conn, Conn)> {
-        let (a, b) = UnixStream::pair()?;
-        let make = |s: UnixStream| -> std::io::Result<Conn> {
-            let reader = s.try_clone()?;
-            Ok(Conn {
-                writer: s,
-                reader: Some(BufReader::new(reader)),
-            })
-        };
-        Ok((make(a)?, make(b)?))
-    }
-
     pub fn spawn_reader<T: DeserializeOwned + Send + 'static>(mut self, tx: Sender<T>) -> Conn {
         if let Some(reader) = self.reader.take() {
             std::thread::spawn(move || {

@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -17,3 +18,33 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test herdr-app/test/*.test.mjs
+
+  # Windows: the engine builds on its own OS, tests included (they run
+  # from the IPC commit on). The node tests read the mods through their
+  # symlinks, which a Windows checkout only makes with core.symlinks on.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git config --global init.defaultBranch main
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --no-run
+      - run: node --test herdr-app/test/*.test.mjs
+        shell: bash
