@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { iconButton, noteLines, pathLabel } from "./chrome.js";
-import { removeNotes } from "./shared.js";
+import { removeNotes, showsNote } from "./shared.js";
 import { openCommit } from "./history.js";
 
 export const NOTE_ROW = 44;
@@ -22,19 +22,40 @@ export function deleteNote(v, note) {
   if (note) removeNotes(v.notesKey(), [note.id]);
 }
 
-// The section a note was written in (notes from before `section`: by side).
-const noteSection = (note) => note.section ?? (note.cached ? "staged" : "changes");
-
-// Historical notes reopen their commit; working notes use their saved
-// section, else wherever the file is now. Keep the anchor's line side.
+// Historical notes reopen their commit. A working note opens on the loaded
+// list's file whose diff shows it (shared.js showsNote), at its line on its
+// side. One the other scope shows says the way there (`w` is the file
+// list's key).
 export function jumpToNote(v, note, cx) {
   if (!note || !v.work) return;
   const end = note.end || note.start || null;
   const line = end && note.side === "old" ? { o: end } : end;
-  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7) }, cx, { path: note.file, line });
-  const row = v.work.findFile(note.file, noteSection(note)) ?? v.work.findFile(note.file);
-  if (!row) return v.flash.set(`${note.file} has no changes now`);
-  v.setMode("files", cx, { row, line });
+  if (note.commit) return openCommit(v, { sha: note.commit, short: note.commit.slice(0, 7), subject: note.subject ?? "" }, cx, { path: note.file, line });
+  const row = rowShowing(v.work, note);
+  if (row) return v.setMode("files", cx, { row, line });
+  // "vs base" holds every file the branch changed, uncommitted ones too:
+  // from there, uncommitted is the way only for what vs base can't show.
+  const inBranch = v.work.status?.scope === "branch";
+  const vsBase = canShow("branch", inBranch ? v.work.where?.base : note.base, note);
+  if (!inBranch && vsBase) return v.flash.set("it's in vs base: esc, then w");
+  if (inBranch && !vsBase && canShow("worktree", null, note)) return v.flash.set("it's in uncommitted: esc, then w");
+  const listed = v.work.status?.sections?.some((s) => s.files.some((f) => f.path === note.file));
+  v.flash.set(listed ? `${note.file}: the note's lines aren't in this diff now` : `${note.file} has no changes now`);
+}
+
+// The loaded list's row of the note's file whose diff shows the note.
+function rowShowing(list, note) {
+  for (const section of list.status?.sections ?? []) {
+    const row = list.findFile(note.file, section.id);
+    if (row && showsNote(list.viewFor(row), note)) return row;
+  }
+  return null;
+}
+
+// Some diff of that scope ("worktree", "branch" against `base`) can show it.
+function canShow(scope, base, note) {
+  const views = scope === "branch" ? [{ section: "branch", base }] : [{ section: "changes" }, { section: "staged", cached: true }];
+  return views.some((view) => showsNote({ ...view, path: note.file }, note));
 }
 
 // ctx: {t, selected (index), hover (id), focused, onClick(i, event, cx), onHover, onDelete}

@@ -28,8 +28,8 @@ pub use crate::ipc::ShowReq;
 pub struct Note {
     pub id: u64,
     pub file: PathBuf,
-    /// Line range, new-file numbers unless `old_side`; 0-0 = whole file
-    /// (list-side note).
+    /// Line range, numbered as `lines` says; 0-0 = whole file (list-side
+    /// note).
     pub start: u32,
     pub end: u32,
     pub text: String,
@@ -38,11 +38,30 @@ pub struct Note {
     /// Whether this note was written against the staged (cached) diff, so
     /// re-showing it later (notes view) picks the same side.
     pub cached: bool,
-    /// Written on this commit's diff (the app's History), not the working tree.
-    pub commit: Option<String>,
-    /// `start`-`end` are the old file's line numbers (only deleted lines
-    /// were selected).
-    pub old_side: bool,
+    /// What `start`-`end` count (the TUI's notes: the file on disk, or the
+    /// index for a staged note).
+    pub lines: NoteLines,
+}
+
+/// The revision a note's line numbers count, from where it was written and
+/// on which side (the app's shared.js `linesOf` has the same table, and
+/// shows a note's card in the diffs that count the same). The agent reads
+/// them as lines of the file on disk unless the message says otherwise
+/// (`notes_message`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum NoteLines {
+    /// New-side lines: the file on disk (the index, for a staged note).
+    #[default]
+    Current,
+    /// Removed lines of the unstaged diff: the index's numbers.
+    RemovedIndex,
+    /// Removed lines of the staged diff: HEAD's numbers.
+    RemovedHead,
+    /// Removed lines of "vs base": the merge-base's numbers (`None`: not
+    /// known when the note was written).
+    RemovedBase(Option<crate::ipc::BranchBase>),
+    /// A commit's diff: its parent's numbers for `removed` lines, else its own.
+    Commit { sha: String, removed: bool },
 }
 
 /// A popup the run loop should open on our behalf.
@@ -861,8 +880,7 @@ impl PreviewApp {
             text: String::new(),
             snippet,
             cached: req.cached,
-            commit: None,
-            old_side: false,
+            lines: NoteLines::Current,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();
@@ -950,8 +968,7 @@ impl PreviewApp {
             text: String::new(),
             snippet: String::new(),
             cached: req.cached,
-            commit: None,
-            old_side: false,
+            lines: NoteLines::Current,
         });
         self.composer = Some(Composer::new(String::new(), None));
         self.rebuild();

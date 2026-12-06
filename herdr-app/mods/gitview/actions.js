@@ -60,9 +60,10 @@ export function takeDiscard(mod, command) {
 export async function sendNotes(key, space) {
   const notes = key ? notesOf(key) : [];
   if (!notes.length) return false;
-  // The engine takes each note's side (`cached`), its commit and its line
-  // side (it says them to the agent), not our id or section.
-  const plain = notes.map(({ id, section, ...note }) => ({ ...note, cached: Boolean(note.cached) }));
+  // Where each was written goes along (section, cached, side, commit,
+  // base): the engine says in the message what the line numbers count when
+  // it isn't the file on disk. Our id doesn't.
+  const plain = notes.map(({ id, ...note }) => ({ ...note, cached: Boolean(note.cached) }));
   const { message } = await gv(["notes", "--", JSON.stringify(plain)]);
   const height = Math.min(420, 140 + 32 * Math.max(1, agents().length));
   openOverlay({ mod: "gitview-agents", kind: "dialog", modal: true, width: 460, height, props: { message, count: notes.length, space, key, ids: notes.map((n) => n.id) } });

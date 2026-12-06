@@ -7,6 +7,7 @@ const { sendNotes } = await import("../mods/gitview/actions.js");
 const { displayRows, noteRange } = await import("../mods/gitview-diff/diffview.js");
 const { jumpToNote } = await import("../mods/gitview/notesview.js");
 const { MODES } = await import("../mods/gitview/modes.js");
+const { FileList } = await import("../mods/gitview/filelist.js");
 
 test("historical questions retain their revision and selected snippet", () => {
   reset();
@@ -29,7 +30,7 @@ test("historical questions retain their revision and selected snippet", () => {
   assert.equal(note.snippet, "+new code\n");
 });
 
-test("sending hands the engine each note's commit and line side, not our id or section", async () => {
+test("sending hands the engine where each note was written and its side, not our id", async () => {
   reset();
   world.shared["gitview.notes"] = { ":/repo": [
     { id: "x1", file: "a.rs", section: "commit", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
@@ -43,8 +44,8 @@ test("sending hands the engine each note's commit and line side, not our id or s
   };
   assert.equal(await sendNotes(":/repo", null), true);
   assert.deepEqual(sent, [
-    { file: "a.rs", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
-    { file: "b.rs", cached: false, start: 1, end: 1, snippet: "", text: "ok" },
+    { file: "a.rs", section: "commit", cached: false, commit: "abc123", side: "old", start: 2, end: 3, snippet: "-gone\n", text: "why?" },
+    { file: "b.rs", section: "changes", cached: false, start: 1, end: 1, snippet: "", text: "ok" },
   ]);
 });
 
@@ -61,7 +62,8 @@ test("notes stay on their commit and working-tree side", () => {
   assert.deepEqual(texts({ commit: "abc" }), ["historical"]);
   assert.deepEqual(texts({}), ["unstaged"]);
   assert.deepEqual(texts({ cached: true }), ["staged"]);
-  assert.deepEqual(texts({ section: "branch" }), []);
+  // "vs base" ends at the file on disk too: the unstaged note's place.
+  assert.deepEqual(texts({ section: "branch" }), ["unstaged"]);
 });
 
 for (const deletedFile of [true, false]) {
@@ -143,17 +145,15 @@ test("a historical note opens its saved commit, not the working file", async () 
 });
 
 test("working-tree notes still select files mode on the saved section", () => {
-  const row = {};
   const cx = {};
-  const v = {
-    work: { findFile(path, section) { assert.equal(path, "a"); assert.equal(section, "staged"); return row; } },
-    setMode(mode, context, how) {
-      assert.equal(mode, "files");
-      assert.equal(context, cx);
-      assert.deepEqual(how, { row, line: 4 });
-    },
-  };
-  jumpToNote(v, { file: "a", cached: true, end: 4 }, cx);
+  const work = new FileList({ scope: "worktree", sections: [
+    { id: "staged", title: "Staged", cached: true, files: [{ path: "a", kind: "modified" }] },
+    { id: "changes", title: "Changes", files: [{ path: "a", kind: "modified" }] },
+  ] }, { root: "/repo", on: null, base: null });
+  work.rebuild(false);
+  let opened;
+  jumpToNote({ work, setMode: (mode, context, how) => { opened = [mode, context, how.row.section.id, how.line]; } }, { file: "a", cached: true, end: 4 }, cx);
+  assert.deepEqual(opened, ["files", cx, "staged", 4]);
 });
 
 test("loading a note's diff reveals the saved old-side line", async () => {

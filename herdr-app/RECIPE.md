@@ -94,10 +94,11 @@ of it out and brings back the stock Changes panel.
   `g`/`G` first and last; `r` refresh; `?` all keys. Chords with cmd, ctrl
   or alt are left to the app.
 - **Diff pane keys**: `j`/`k`, page keys, `g`/`G`, the wheel and clicks move
-  the cursor; `v` or a drag selects; `a` writes a note on the selection
-  (staged or unstaged diffs only); `s`/`u`/`x` act on the shown file; `J`/`K`
-  the next or previous file (the list follows); `m` Diff or Preview; `enter`
-  the editor at the cursor's line; `esc` clears the selection.
+  the cursor; `v` or a drag selects; `a` writes a note on the selection; on
+  a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the
+  shown file; `J`/`K` the next or previous file (the list follows); `m` Diff
+  or Preview; `enter` the editor at the cursor's line; `esc` clears the
+  selection.
 - **Vim motions** (opt-in, `vim.js`): `V` or a `[V] vim off/on` switch in
   the diff pane's footer (shared `gitview.vim`, off by default) adds counts (`5j`), `gg`,
   `42G` / `:42`, `]c` / `[c`, `ctrl-d` / `ctrl-u`, `zz` / `zt` / `zb`,
@@ -126,10 +127,22 @@ of it out and brings back the stock Changes panel.
 - **Commit** commits what's staged, else everything (`git add -A`); with
   conflicts it refuses and changes nothing. A slow hook past 30s says "still
   running or timed out: check git log" and keeps the message.
-- **Notes** are kept per repo until sent or deleted. Send places them in the
-  agent's input as a bracketed paste (no clipboard), or submits them with
-  shift-enter; a program without bracketed paste gets nothing and the dialog
-  says why.
+- **Notes** are kept per repo until sent or deleted. They are written on
+  any diff the pane shows: staged, uncommitted, "vs base" and a commit's. A
+  note keeps where it was written and on which side (new lines, or removed
+  ones), which says what its line numbers count (`linesOf` in shared.js):
+  the file on disk, the index, HEAD, the merge-base, or a commit or its
+  parent. Its card shows in every diff whose side counts the same: a note
+  on new lines of uncommitted shows in "vs base" too (both end at the file
+  on disk), one on removed lines of "vs base" only while the merge-base is
+  the same, a commit's only on that commit. The agent's message says the
+  same for each anchor whose numbers aren't the file on disk (`json notes`
+  builds it from the note's fields): `cart.js:2-2 (removed lines, numbered
+  as in main @ 2b8f7aa) — …`. Opening one from the notes list
+  in the other scope says the way there (esc, then `w`). Send places them
+  in the agent's input as a bracketed paste (no clipboard), or submits them
+  with shift-enter; a program without bracketed paste gets nothing and the
+  dialog says why.
 - **cmd-shift-g** shows the panel with the keys on the list, or hides it.
   Hiding it (also by the Changes or Files button) closes gitview's unit in
   the space: the diff panes, the herdr-nvim pane gitview handed a file to,

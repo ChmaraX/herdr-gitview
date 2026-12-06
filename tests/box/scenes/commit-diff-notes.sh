@@ -5,8 +5,8 @@
 # the diff's first change (the deleted line 2) and the note. Then back to the
 # working tree (esc esc), the notes list (n) and the note (enter): the
 # commit's file comes back, at the note's old-side line. `p` opens the send
-# dialog; the message it carries says the lines are the old file's, in that
-# commit. On main, `a` there only says "notes work on staged/unstaged changes
+# dialog; the message it carries says the lines are removed ones of that
+# commit, numbered as in its parent. On main, `a` there only says "notes work on staged/unstaged changes
 # only".
 #   tests/box/box scene <item> tests/box/scenes/commit-diff-notes.sh --run before
 set -euo pipefail
@@ -60,11 +60,11 @@ case ${1:?setup, play, check or crop} in
       { echo "FAIL p opens no send dialog"; exit 1; }
     # The message the dialog carries: the engine's, for these notes (sendNotes' call).
     . /home/box/app/env
-    plain=$(NOTES=$notes python3 -I -c 'import json, os; print(json.dumps([{k: v for k, v in n.items() if k not in ("id", "section")} for n in json.loads(os.environ["NOTES"])]))')
+    plain=$(NOTES=$notes python3 -I -c 'import json, os; print(json.dumps([{k: v for k, v in n.items() if k != "id"} for n in json.loads(os.environ["NOTES"])]))')
     msg=$("$HERDR_APP_HOME/mods/gitview/bin/herdr-gitview" json notes -- "$plain" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["message"])')
     echo "message: $msg"
     case $msg in
-      "src/greet.js:2-2 (old lines) in commit $sha — $TEXT"*) ;;
+      "src/greet.js:2-2 (commit ${sha:0:7}, removed lines, numbered as in its parent) — $TEXT"*) ;;
       *) echo "FAIL the message to the agent doesn't say the old lines of commit ${sha:0:7}: $(echo "$msg" | head -1)"; exit 1 ;;
     esac
     echo "ok: the note is on commit ${sha:0:7}, n reopens it at old line 2, p sends it as old lines of that commit"

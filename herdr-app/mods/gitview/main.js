@@ -976,6 +976,8 @@ export default class GitList extends View {
       header: this.mode === "files" ? `${this.work?.status.scope ?? "-"} ${this.work?.files() ?? 0} files` : this.mode,
       selected: list?.row()?.key ?? null,
       width: Math.round(this.width),
+      // The footer's message (what a key said), for the box's scenes.
+      flash: this.flash.text ?? null,
     };
   }
 
@@ -1024,13 +1026,14 @@ export default class GitList extends View {
         cx.notify();
       })
       .on_key_down((e, cx) => {
+        const mark = this.flash.mark();
         if (this.typing) {
           if (e.key !== "escape") return;
           this.arrival = null; // a focusInput still checking: done
           this.handle.focus(); // esc leaves the commit message
         } else if (!this.key(e, cx)) return;
         this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
-        this.flash.clear();
+        this.flash.clearOlder(mark);
         cx.stop_propagation();
         cx.notify();
       })

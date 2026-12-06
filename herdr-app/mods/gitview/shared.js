@@ -26,12 +26,14 @@
 // - "gitview.discards": {<token>: {mod, at, payload}}: discards waiting on
 //   the confirm dialog (actions.js), for whichever copy hears its Confirm.
 // - "gitview.notes": {"<machine or ''>:<repo root>": [note]}: review notes,
-//   kept until sent. A note is {id, file, section, cached, commit, side,
-//   start, end, text, snippet}; `cached`: written on the staged diff;
-//   `commit`: the sha of the commit whose diff it was written on (History),
-//   null on the working tree's; `side`: "old" when start-end are the old
-//   file's line numbers (only deleted lines selected), else "new" (or
-//   absent, older notes).
+//   kept until sent. A note is {id, file, section, cached, commit, subject,
+//   base, side, start, end, text, snippet}: where it was written (the
+//   view's `section`, `cached`, `commit` and its `subject`; `base`
+//   {label, merge_base} on "vs base") and on which side (`side`: "old" when
+//   start-end are removed lines, numbered on the diff's old side; "new" or
+//   absent: the new side). linesOf() says which revision those numbers
+//   count, and so which diffs show the note; the engine's `json notes`
+//   (NoteLines) says it to the agent from the same fields.
 // - "gitview.changed": {"<machine or ''>:<repo root>": {at, prev, paths}}: a
 //   folder watch saw the repo change; `paths`: the batch's repo-relative
 //   paths that matter (at most 50), or "all"; `prev`: the stamp before. With
@@ -234,16 +236,29 @@ export function notesOf(key) {
   return (shared("gitview.notes") ?? {})[key] ?? [];
 }
 
-// A view takes notes: the working tree's staged or unstaged diff, or a
-// commit's (not the branch's "vs base" diff).
-export const takesNotes = (view) => Boolean(view) && (Boolean(view.commit) || view.section !== "branch");
+// The revision of the file whose line numbers a diff's side counts, as
+// written where the note was ({commit, section, cached, base}) and on which
+// side ("new", or "old": removed lines). A note's card shows in a diff whose
+// same side counts the same revision:
+//   uncommitted: index → disk     staged: head → index
+//   vs base:     base <sha> → disk    a commit: parent <sha> → commit <sha>
+// So a note on new-side lines of uncommitted shows in "vs base" too (both
+// end at the file on disk), and one on removed lines of "vs base" only while
+// the merge-base is the same. Notes from before `side`: new.
+export function linesOf({ commit, section, cached, base }, side) {
+  const removed = side === "old";
+  if (commit) return `${removed ? "parent" : "commit"} ${commit}`;
+  if (!removed) return cached ? "index" : "disk";
+  if (section === "branch") return `base ${base?.merge_base ?? "?"}`;
+  return cached ? "head" : "index";
+}
 
-// A historical note belongs to one revision, independently of the index.
+// The note's card has a place in this view's diff ("gitview.views").
+export const showsNote = (view, note) =>
+  Boolean(view) && note.file === view.path && linesOf(note, note.side) === linesOf(view, note.side);
+
 export function notesForView(key, view) {
-  if (!takesNotes(view)) return [];
-  return notesOf(key).filter((n) => n.file === view.path &&
-    (n.commit ?? null) === (view.commit ?? null) &&
-    (view.commit || Boolean(n.cached) === Boolean(view.cached)));
+  return notesOf(key).filter((n) => showsNote(view, n));
 }
 
 function setNotes(key, list) {
@@ -256,6 +271,15 @@ function setNotes(key, list) {
 export function addNote(key, note) {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   setNotes(key, [...notesOf(key), { ...note, id }]);
+}
+
+// A note's text, rewritten; where it's anchored stays. False when the note
+// isn't there any more.
+export function updateNote(key, id, text) {
+  const notes = notesOf(key);
+  if (!notes.some((n) => n.id === id)) return false;
+  setNotes(key, notes.map((n) => (n.id === id ? { ...n, text } : n)));
+  return true;
 }
 
 export function removeNotes(key, ids) {

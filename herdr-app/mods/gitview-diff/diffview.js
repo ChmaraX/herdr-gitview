@@ -12,6 +12,9 @@ export const ROW = 18;
 const NOTE_LINE = 16;
 export const COMPOSER = 104;
 
+// A row's line number on a note's side (new for legacy notes).
+export const lineOn = (row, note) => (note.side === "old" ? row.o : row.n);
+
 // Diff rows, note cards and the composer in display order. A card follows
 // the last row of its range on its saved side (new for legacy notes).
 // Whole-file notes go first; the composer follows the selection's last
@@ -22,7 +25,7 @@ export function displayRows(diff, notes, composerAfter) {
   for (const n of notes.filter((n) => n.end === 0)) out.push({ note: n });
   diff.rows.forEach((row, i) => {
     out.push({ row, index: i });
-    for (const n of pending.filter((n) => n.end === (n.side === "old" ? row.o : row.n))) out.push({ note: n });
+    for (const n of pending.filter((n) => n.end === lineOn(row, n))) out.push({ note: n });
     if (i === composerAfter) out.push({ composer: true });
   });
   // The engine sends 5 000 rows at most: say where it stopped.
@@ -281,7 +284,7 @@ function composer(ctx) {
         .py(6)
         .gap(4)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(div().text_size(11).text_color(t.accent).child(`new note · ${noteLines(ctx.pending, true)} · enter saves · esc cancels`))
+        .child(div().text_size(11).text_color(t.accent).child(`${ctx.pending.edit ? "edit note" : "new note"} · ${noteLines(ctx.pending, true)} · enter saves · esc cancels`))
         .child(Textarea.new(ctx.composer).h(52).text_size(12).text_color(t.foreground)),
     );
 }

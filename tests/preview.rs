@@ -302,8 +302,7 @@ fn note(id: u64, start: u32, end: u32, text: &str) -> herdr_gitview::preview::ap
         text: text.to_string(),
         snippet: String::new(),
         cached: false,
-        commit: None,
-        old_side: false,
+        lines: Default::default(),
     }
 }
 
