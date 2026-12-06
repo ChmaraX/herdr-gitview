@@ -1,8 +1,10 @@
 # herdr-gitview dev tasks
 
-# Build release and remind how to link the dev copy into herdr.
+# Build release into bin/ (what the plugin's panes run) and remind how to
+# link the dev copy into herdr.
 dev:
     cargo build --release
+    mkdir -p bin && cp target/release/herdr-gitview bin/herdr-gitview
     @echo "linked? if not: herdr plugin link $(pwd)"
 
 test:

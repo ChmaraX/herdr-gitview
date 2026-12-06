@@ -100,6 +100,39 @@ pub fn is_path(name: &str) -> bool {
     name.contains('/') || (cfg!(windows) && name.contains('\\'))
 }
 
+/// Unix: put the folders programs are usually installed in (Homebrew,
+/// `~/.local/bin`, `~/.cargo/bin`) after `PATH`, so git and nvim are found
+/// when herdr starts the TUI plugin's commands with a minimal `PATH` (a
+/// herdr started from the macOS GUI has `/usr/bin:/bin:/usr/sbin:/sbin`).
+/// Windows passes its own `PATH` on: nothing to add. Call first thing in
+/// `main`, before any thread starts.
+pub fn augment_path() {
+    if cfg!(windows) {
+        return;
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    let home = home_dir();
+    let extra = ["/opt/homebrew/bin", "/usr/local/bin"]
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(
+            [".local/bin", ".cargo/bin"]
+                .into_iter()
+                .filter_map(|d| home.as_ref().map(|h| h.join(d))),
+        );
+    for dir in extra {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if let Ok(path) = std::env::join_paths(dirs) {
+        // SAFETY: called before any thread starts (see above).
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
 /// The person's home folder: `HOME`, else (Windows) `USERPROFILE`.
 pub fn home_dir() -> Option<PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());

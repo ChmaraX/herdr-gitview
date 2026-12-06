@@ -3,43 +3,49 @@ name = "gitview"
 version = "0.6.0"
 min_herdr_version = "0.7.0"
 description = "Two-pane git view: changed files + diff, Enter opens nvim"
-platforms = ["macos", "linux"]
+platforms = ["macos", "linux", "windows"]
 
 [[panes]]
 id = "preview"
 title = "gitview: diff"
 placement = "split"
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" preview"]
+command = ["bin/herdr-gitview", "preview"]
 
 [[panes]]
 id = "list"
 title = "gitview: files"
 placement = "split"
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" list"]
+command = ["bin/herdr-gitview", "list"]
 
 [[panes]]
 id = "ask"
 title = "gitview: confirm"
 placement = "overlay"
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" ask"]
+command = ["bin/herdr-gitview", "ask"]
 
 [[panes]]
 id = "pick-agent"
 title = "gitview: send to agent"
 placement = "overlay"
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" pick-agent"]
+command = ["bin/herdr-gitview", "pick-agent"]
 
 [[actions]]
 id = "toggle"
 title = "gitview: toggle sidebar"
 contexts = ["pane", "workspace"]
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" toggle"]
+command = ["bin/herdr-gitview", "toggle"]
 
 [[actions]]
 id = "toggle-tab"
 title = "gitview: toggle in own tab"
 contexts = ["pane", "workspace"]
-command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/herdr/run.sh\" toggle-tab"]
+command = ["bin/herdr-gitview", "toggle-tab"]
 
+# Puts bin/herdr-gitview[.exe] in place: the release binary, else a source build.
 [[build]]
 command = ["bash", "herdr/install.sh"]
+platforms = ["macos", "linux"]
+
+[[build]]
+command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "herdr/install.ps1"]
+platforms = ["windows"]

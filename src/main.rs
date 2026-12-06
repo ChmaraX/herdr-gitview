@@ -2,6 +2,11 @@ fn main() -> anyhow::Result<()> {
     herdr_gitview::logx::init_panic_hook();
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str);
+    // The TUI plugin's commands: herdr starts them with a minimal PATH. The
+    // app's (`json`, `app-*`) run with the app's own.
+    if !matches!(mode, Some("json" | "app-setup" | "app-install")) {
+        herdr_gitview::platform::augment_path();
+    }
     // `json [--trace FILE] <op>`: the op names the log line.
     let op = match args.get(2).map(String::as_str) {
         Some("--trace") => args.get(4),

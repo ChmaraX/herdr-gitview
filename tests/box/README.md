@@ -152,7 +152,7 @@ refuses an existing dir (`--replace`).
 - **Real:** the Herdr app's own Linux build, herdr-core, gitview's binary built from the worktree and
   its mods installed by `install.sh`, git, nvim, the X input path, the app's own rendering
   (software Vulkan, on the CPU), `herdr-app shot`. The herdr TUI's own Linux build with gitview's
-  manifest and launcher (`herdr/run.sh`) from the worktree.
+  manifest (`herdr-plugin.toml`, which runs `bin/herdr-gitview`) from the worktree.
 - **TUI, not quite:** gitview's binary is put in the plugin's `bin/` (what `herdr/install.sh`
   downloads in a real install); the terminal is VHS's (ttyd, xterm.js in headless Chromium), not
   Ghostty or iTerm, and it has no mouse: a TUI scene sends keys only.
