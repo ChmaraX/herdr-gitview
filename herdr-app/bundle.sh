@@ -19,17 +19,25 @@ trap 'rm -rf "$work"' EXIT
 b=$work/$name
 mkdir -p "$b/bin" "$b/herdr-app/mods"
 case $binary in *.exe) exe=.exe ;; *) exe= ;; esac
-install -m 0755 "$binary" "$b/bin/herdr-gitview$exe"
+cp "$binary" "$b/bin/herdr-gitview$exe" && chmod +x "$b/bin/herdr-gitview$exe"
 cp "$repo/herdr-app/install.sh" "$repo/herdr-app/keys.json" "$b/herdr-app/"
-for m in "$repo"/herdr-app/mods/*/; do
-  m=$(basename "$m")
-  # -L: shared files are links in the repo. Not what `herdr-app check`
-  # writes into a mod folder in a clone, nor hidden caches.
-  (cd "$repo/herdr-app/mods" && find -L "$m" -type f ! -name gpui-kit.d.ts ! -name jsconfig.json ! -path '*/.*') |
-    while read -r f; do mkdir -p "$b/herdr-app/mods/$(dirname "$f")" && cp -L "$repo/herdr-app/mods/$f" "$b/herdr-app/mods/$f"; done
+# The mods as git has them: a shared file is a symlink (mode 120000) whose
+# blob names its target, which is copied in its place. Read from git, not
+# the disk, so a Windows checkout that wrote links as text packs the same.
+git -C "$repo" ls-files -s -- herdr-app/mods | while read -r mode _ _ path; do
+  dest=$b/$path
+  mkdir -p "$(dirname "$dest")"
+  if [ "$mode" = 120000 ]; then
+    target=$(git -C "$repo" cat-file blob ":$path")
+    cp "$repo/$(dirname "$path")/$target" "$dest"
+  else
+    cp "$repo/$path" "$dest"
+  fi
 done
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 (cd "$work" && tar -czf "$out/$name.tar.gz" "$name")
-(cd "$out" && shasum -a 256 "$name.tar.gz" >"$name.tar.gz.sha256")
+# shasum (macOS), else sha256sum (Linux, Git for Windows).
+if command -v shasum >/dev/null 2>&1; then sum() { shasum -a 256 "$@"; }; else sum() { sha256sum "$@"; }; fi
+(cd "$out" && sum "$name.tar.gz" >"$name.tar.gz.sha256")
 echo "$out/$name.tar.gz"
