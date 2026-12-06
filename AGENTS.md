@@ -20,6 +20,7 @@ It has two sides, served by one Rust engine (`herdr-gitview`):
   release installers. `herdr-app/e2e/`: the real app on a Mac (`run.sh`), the install on every OS
   against a stand-in app (`install-e2e.ps1`), the real app on Windows (`windows-app.ps1`).
 - `tests/`: the engine's tests (`cargo test`): real git repos, a fake `herdr`, a real headless nvim.
+  `tests/tui-windows.ps1`: the plugin in the real herdr TUI on Windows (CI's `tui-windows`).
 - `tests/box/`: the test box (Docker, Linux, offline): the real Herdr app or the real herdr TUI with this
   checkout's gitview.
 - `herdr/`, `herdr-plugin.toml`: the herdr TUI plugin's manifest and build hooks (`install.sh`,
@@ -64,7 +65,7 @@ tests/box/box scene <item> <scene.sh> --run after   # what the user sees, in the
 - New tests check what a user sees, end to end. A bug fix gets a regression test only where the scene and the
   existing tests leave a gap.
 - Without Docker: `herdr-app/e2e/run.sh` drives a private, hidden app on a Mac (trusted code only).
-- Windows: CI's `test-windows`, `install-e2e` and `plugin-install-windows` jobs run on
+- Windows: CI's `test-windows`, `install-e2e`, `plugin-install-windows` and `tui-windows` jobs run on
   `windows-latest`; the `windows-real-app` workflow (by hand) drives the real app there.
 
 ## Pull requests

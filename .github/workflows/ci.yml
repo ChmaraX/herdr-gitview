@@ -87,6 +87,25 @@ jobs:
           path: e2e-out/
           if-no-files-found: ignore
 
+  # The TUI plugin in the real herdr TUI on Windows, headless: toggle opens
+  # the list and diff panes, the diff follows the list's selection over the
+  # named pipe, toggle closes them (tests/tui-windows.ps1). Pane text and
+  # the transcript are the `tui-windows` artifact.
+  tui-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: pwsh -NoProfile -File tests/tui-windows.ps1 -Binary target/release/herdr-gitview.exe -Out tui-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-windows
+          path: tui-out/
+          if-no-files-found: ignore
+
   # The TUI plugin's Windows build hook (herdr/install.ps1), run the way
   # `herdr plugin install` runs it: a source build when the version has no
   # Windows binary, and a reinstall while the installed exe runs.
