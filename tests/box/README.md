@@ -156,7 +156,7 @@ refuses an existing dir (`--replace`).
 - **TUI, not quite:** gitview's binary is put in the plugin's `bin/` (what `herdr/install.sh`
   downloads in a real install); the terminal is VHS's (ttyd, xterm.js in headless Chromium), not
   Ghostty or iTerm, and it has no mouse: a TUI scene sends keys only.
-- **Linux, not macOS:** Ctrl where macOS has ⌘ (`keys.linux.json`), Linux fonts, no macOS menus.
+- **Linux, not macOS:** Ctrl where macOS has ⌘ (`keys.json`'s `linux` section), Linux fonts, no macOS menus.
   macOS-only behaviour: `herdr-app/e2e/run.sh` on a Mac (trusted code only).
 - **Not here:** a PR that adds a crate can't build (no network).
   Rebuild the image after `Cargo.lock` changes on `main`.

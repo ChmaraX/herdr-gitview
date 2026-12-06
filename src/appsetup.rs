@@ -1,6 +1,8 @@
 //! `herdr-gitview app-setup install|uninstall --keys <keys.json> [--home DIR]
 //! [--app BIN]`: the two edits the Herdr app install makes outside the mod
-//! folders, and undoes them. The same model as herdr-nvim's
+//! folders, and undoes them ([`crate::appinstall`] runs them in-process).
+//! `--keys`: `keys.json` with a section per OS (`macos`, `linux`,
+//! `windows`), this OS's taken; a file without them is the keys. The same model as herdr-nvim's
 //! `src/app/setup.rs`, so the two install and uninstall in any order.
 //!
 //! * **Layout** ([`crate::applayout`]): the person's one personal layout, the
@@ -75,13 +77,10 @@ pub fn run(args: &[String]) -> Result<()> {
         app.bin = bin.into();
     }
     let keys_path = value("--keys").context(USAGE)?;
-    let ours: Value = serde_json::from_str(
-        &fs::read_to_string(&keys_path).with_context(|| format!("cannot read {keys_path}"))?,
-    )
-    .with_context(|| format!("{keys_path}: invalid JSON"))?;
+    let ours = crate::appinstall::keys_for_this_os(Path::new(&keys_path))?;
     match args.first().map(String::as_str) {
-        Some("install") => install(&app, &ours),
-        Some("uninstall") => uninstall(&app.home, &ours),
+        Some("install") => install_with(&app, &ours),
+        Some("uninstall") => uninstall_from(&app.home, &ours),
         _ => bail!(USAGE),
     }
 }
@@ -90,7 +89,8 @@ fn say(line: impl AsRef<str>) {
     println!("gitview: {}", line.as_ref());
 }
 
-fn install(app: &App, ours: &Value) -> Result<()> {
+/// Add `ours` (keys) and put gitview in the Changes slot ([module docs](self)).
+pub fn install_with(app: &App, ours: &Value) -> Result<()> {
     let home = &app.home;
     if !home.is_dir() {
         bail!(
@@ -130,7 +130,8 @@ fn install(app: &App, ours: &Value) -> Result<()> {
     install_layout(app, &shown, target)
 }
 
-fn uninstall(home: &Path, ours: &Value) -> Result<()> {
+/// Take `ours` (keys) and gitview's layout edits out ([module docs](self)).
+pub fn uninstall_from(home: &Path, ours: &Value) -> Result<()> {
     let shipped = shipped_layouts(home)?;
     let keys = home.join("keys.json");
     if keys.exists() {
@@ -338,7 +339,9 @@ fn uninstall_layouts(home: &Path, shipped: &HashSet<String>) -> Result<()> {
 }
 
 /// Read, change, and replace `path` whole, unless it changed meanwhile (then
-/// read again). `edit` returns whether it changed anything.
+/// read again). `edit` returns whether it changed anything. Written with
+/// CRLF line ends where the file had them (the app on Windows writes them),
+/// so taking an edit out again gives the same bytes.
 fn edit_json(path: &Path, edit: &mut dyn FnMut(&mut Value) -> Result<bool>) -> Result<bool> {
     for _ in 0..5 {
         let before = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
@@ -349,7 +352,12 @@ fn edit_json(path: &Path, edit: &mut dyn FnMut(&mut Value) -> Result<bool>) -> R
         }
         let name = path.file_name().context("no file name")?.to_string_lossy();
         let tmp = path.with_file_name(format!(".{name}.gitview.tmp"));
-        fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(&value)?))?;
+        let mut text = format!("{}\n", serde_json::to_string_pretty(&value)?);
+        // JSON text holds no raw line break but between tokens.
+        if before.windows(2).any(|pair| pair == b"\r\n") {
+            text = text.replace('\n', "\r\n");
+        }
+        fs::write(&tmp, text)?;
         if fs::read(path)? != before {
             let _ = fs::remove_file(&tmp);
             continue;

@@ -22,9 +22,10 @@ fn main() -> anyhow::Result<()> {
         Some("pick-agent") => herdr_gitview::annotate::run_pick_agent(),
         Some("json") => herdr_gitview::appjson::run(&args[2..]),
         Some("app-setup") => herdr_gitview::appsetup::run(&args[2..]),
+        Some("app-install") => herdr_gitview::appinstall::run(&args[2..]),
         Some(other) => {
             anyhow::bail!(
-                "unknown mode: {other} (expected list|preview|toggle|toggle-tab|open|close|ask|pick-agent|json|app-setup)"
+                "unknown mode: {other} (expected list|preview|toggle|toggle-tab|open|close|ask|pick-agent|json|app-setup|app-install)"
             )
         }
     }

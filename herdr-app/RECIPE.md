@@ -174,14 +174,16 @@ of it out and brings back the stock Changes panel.
 - **The binary** `mods/gitview/bin/herdr-gitview`, paths in
   `mods/gitview/config.json`:
   `json status|diff|file|stage|unstage|discard|commit|log|commit-files|notes|nvim|editor|send|sidebar`
-  and `app-setup install|uninstall`. Every repo op takes `--on <machine>`
+  `app-setup install|uninstall` and `app-install [--uninstall]` (the
+  installer, `src/appinstall.rs`). Every repo op takes `--on <machine>`
   (git runs there through `hc exec --on`) and `--root`. The contract is the
   module doc of `src/appjson.rs`.
-- **Keys** (`keys.json`): `cmd-shift-g` gitview-sidebar, `cmd-g`
-  gitview-tab; on Linux (`keys.linux.json`) `ctrl-alt-shift-g`,
-  `ctrl-alt-g`.
-- **Install**: `install.sh` at the repo root (release bundle), or
-  `herdr-app/install.sh` in a clone (builds from source).
+- **Keys** (`keys.json`, a section per OS): macOS `cmd-shift-g`
+  gitview-sidebar, `cmd-g` gitview-tab; Linux `ctrl-alt-shift-g`,
+  `ctrl-alt-g`; Windows `alt-shift-g`, `alt-g`.
+- **Install**: `install.sh` (or `install.ps1` on Windows) at the repo root
+  (release bundle), or `herdr-app/install.sh` in a clone (builds from
+  source). Both run the binary's `app-install`.
 
 ## Watch out
 

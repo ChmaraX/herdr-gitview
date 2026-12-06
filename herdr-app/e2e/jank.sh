@@ -51,7 +51,7 @@ im = Image.new('RGB', (320, 200), (40, 120, 200)); ImageDraw.Draw(im).ellipse((8
   printf 'staged line\n' >>README.md && git add README.md && printf 'unstaged too\n' >>README.md
   git rm -q --cached Cargo.lock
   git mv -f herdr-app/RECIPE.md RECIPE-moved.md
-  git rm -q herdr-app/keys.linux.json
+  git rm -q herdr-app/bundle.sh
   for i in 1 2 3; do printf 'scratch %s\n' "$i" >"untracked-$i.txt"; done
 )
 MADE=$("$APP" do space.new --name proj --folder "$R")
