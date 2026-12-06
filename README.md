@@ -65,24 +65,31 @@ line you're on. You never leave Herdr.
 - **git** on `PATH`.
 - An editor for `Enter`: [herdr-nvim](https://github.com/ChmaraX/herdr-nvim),
   else nvim, vim, `$VISUAL`/`$EDITOR`, or the system's default app.
-- macOS. Linux should work but is untested; Windows isn't supported.
+- macOS, Linux or Windows (x64).
 
 ## Install
 
-With the Herdr app open:
+With the Herdr app open, on macOS or Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/main/install.sh | sh -s -- --app
 ```
 
+On Windows, in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ChmaraX/herdr-gitview/main/install.ps1))) -App
+```
+
 It downloads the prebuilt gitview for your machine, checks it, adds its
-mods, adds `cmd-shift-g` and `cmd-g` where they're free, and puts gitview in
-the Changes panel. No git clone, no Rust. Or ask the agent in your Herdr
+mods, adds its keys where they're free (`cmd-shift-g` and `cmd-g`; Linux
+`ctrl-alt-shift-g`, `ctrl-alt-g`; Windows `alt-shift-g`, `alt-g`), and puts
+gitview in the Changes panel. No git clone, no Rust. Or ask the agent in your Herdr
 window to "add the mod at github.com/ChmaraX/herdr-gitview".
 
 - **Update:** run the same command again.
-- **Uninstall:** the same command with `--uninstall`; the stock Changes
-  panel comes back.
+- **Uninstall:** the same command with `--uninstall` (Windows:
+  `-Uninstall`); the stock Changes panel comes back.
 
 ## Quick start
 
@@ -106,8 +113,8 @@ The footer shows the keys that work right now; `?` lists them all.
 
 | Key | Where | What |
 | --- | --- | --- |
-| `cmd-shift-g` | anywhere | Show or hide the Changes panel with gitview (Linux: `ctrl-alt-shift-g`) |
-| `cmd-g` | anywhere | gitview in a tab of its own; again to go back (Linux: `ctrl-alt-g`) |
+| `cmd-shift-g` | anywhere | Show or hide the Changes panel with gitview (Linux: `ctrl-alt-shift-g`, Windows: `alt-shift-g`) |
+| `cmd-g` | anywhere | gitview in a tab of its own; again to go back (Linux: `ctrl-alt-g`, Windows: `alt-g`) |
 | `j` / `k`, arrows | list, diff | Move; in the list the diff follows |
 | `enter` | list, diff | Open the file in the editor at the line |
 | `s` / `u` / `x` | list, diff | Stage, unstage, discard |
@@ -172,7 +179,9 @@ herdr-app/install.sh --uninstall
 `cargo test` runs the engine's tests and `node --test herdr-app/test/*.test.mjs`
 the mods'. The e2e suites in `herdr-app/e2e/` (`run.sh`, `coexist.sh`,
 `follow.sh`, `jank.sh`, `reload.sh`, `package.sh`) drive a private app in the
-background. How the mods are built: [herdr-app/RECIPE.md](herdr-app/RECIPE.md).
+background. `install-e2e.ps1` runs the install on macOS, Linux and Windows
+against a stand-in app (CI does), and `windows-app.ps1` the real app on
+Windows (the `windows-real-app` workflow, by hand). How the mods are built: [herdr-app/RECIPE.md](herdr-app/RECIPE.md).
 
 ## Attribution
 

@@ -3,6 +3,7 @@
 // command loop and key names. Shared (linked; install copies it).
 
 import { closeOverlay, focused, nextCommand, notify, panes, props, watchFolder } from "herdr";
+import { canonical, key } from "./path.js";
 import { message } from "./engine.js";
 import { changedAt, ignoredDirs, stampChanged, stampOf } from "./shared.js";
 import { tracedCommand, Tracer, tracer } from "./telemetry.js";
@@ -252,15 +253,19 @@ export class Flash {
 // without git's object, log and lock writes or anything under the repo's
 // ignored folders (macOS watches those too: a build's output); "all" when
 // the batch names the root itself (the app's "refresh everything") or has
-// more than 50.
+// more than 50. On Windows the root (git's `C:/x`) and the batch's paths
+// (`\\?\C:\x\…`) are compared in one form, case aside (path.js).
 export function batchPaths(root, batch) {
-  const base = root.endsWith("/") ? root : `${root}/`;
+  const r = key(canonical(root));
+  const base = r.endsWith("/") ? r : `${r}/`;
   const ignored = ignoredDirs(root);
   const out = [];
-  for (const p of batch ?? []) {
-    if (p === root || p === base) return "all";
+  for (const path of batch ?? []) {
+    const c = canonical(path);
+    const p = key(c);
+    if (p === r || p === base) return "all";
     if (!p.startsWith(base)) continue;
-    const rel = p.slice(base.length);
+    const rel = c.slice(base.length);
     if (rel.startsWith(".git/objects/") || rel.startsWith(".git/logs/") || rel.endsWith(".lock")) continue;
     if (ignored.some((d) => rel.startsWith(d))) continue;
     out.push(rel);

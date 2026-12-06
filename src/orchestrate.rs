@@ -1147,6 +1147,7 @@ mod tests {
         });
     }
 
+    #[cfg(unix)]
     #[test]
     fn sidebar_socket_fits_macos_sun_path_and_binds() {
         // macOS sockaddr_un.sun_path is 104 bytes including the NUL.

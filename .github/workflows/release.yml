@@ -29,8 +29,19 @@ jobs:
             os: ubuntu-latest
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
+          # herdr/install.ps1 (the TUI plugin) and install.ps1 (the app)
+          # download these.
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            exe: .exe
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The mods' shared files are symlinks: a Windows checkout makes them
+      # only with core.symlinks on (bundle.sh copies through them).
+      - run: git config --global core.symlinks true
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
@@ -42,14 +53,23 @@ jobs:
       - name: package
         run: |
           asset="herdr-gitview-${{ inputs.tag }}-${{ matrix.target }}"
-          mkdir -p dist
-          cp "target/${{ matrix.target }}/release/herdr-gitview" dist/
-          tar -czf "${asset}.tar.gz" -C dist herdr-gitview
-          shasum -a 256 "${asset}.tar.gz" > "${asset}.tar.gz.sha256"
-      # The Herdr app's bundle (the binary and the mods), for the root install.sh;
-      # unversioned so releases/latest/download/<name> finds it.
+          bin="target/${{ matrix.target }}/release/herdr-gitview${{ matrix.exe }}"
+          if command -v shasum >/dev/null 2>&1; then sum() { shasum -a 256 "$@"; }; else sum() { sha256sum "$@"; }; fi
+          if [ -n "${{ matrix.exe }}" ]; then
+            # herdr/install.ps1 downloads the exe itself.
+            cp "$bin" "${asset}.exe"
+            sum "${asset}.exe" > "${asset}.exe.sha256"
+          else
+            mkdir -p dist
+            cp "$bin" dist/
+            tar -czf "${asset}.tar.gz" -C dist herdr-gitview
+            sum "${asset}.tar.gz" > "${asset}.tar.gz.sha256"
+          fi
+      # The Herdr app's bundle (the binary and the mods), for the root
+      # install.sh and install.ps1; unversioned so
+      # releases/latest/download/<name> finds it.
       - name: app bundle
-        run: herdr-app/bundle.sh "target/${{ matrix.target }}/release/herdr-gitview" "${{ matrix.target }}" .
+        run: herdr-app/bundle.sh "target/${{ matrix.target }}/release/herdr-gitview${{ matrix.exe }}" "${{ matrix.target }}" .
       - name: upload to release
         uses: softprops/action-gh-release@v2
         with:
@@ -57,3 +77,29 @@ jobs:
           files: |
             herdr-gitview-*.tar.gz
             herdr-gitview-*.tar.gz.sha256
+            herdr-gitview-*.exe
+            herdr-gitview-*.exe.sha256
+      # The published Windows binary, downloaded and run by the same test CI
+      # runs (only its prebuilt case), so a missing or misnamed asset fails.
+      - if: runner.os == 'Windows'
+        name: plugin install test (published binary)
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/install-windows.ps1 -RequirePrebuilt
+      # The published app bundle, through the install E2E as install.ps1
+      # gets it.
+      - if: runner.os == 'Windows'
+        name: app install E2E (published bundle)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "herdr-gitview-app-${{ matrix.target }}.tar.gz"
+          New-Item -ItemType Directory -Force published | Out-Null
+          gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" --pattern $name --pattern "$name.sha256" --dir published
+          pwsh -NoProfile -File herdr-app/e2e/install-e2e.ps1 -Bundle "published/$name" -Out e2e-out/published
+      - if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-published-windows
+          path: e2e-out/
+          if-no-files-found: ignore

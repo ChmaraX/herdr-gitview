@@ -17,14 +17,9 @@ async function loadConfig() {
   return config;
 }
 
-// The environment the binary needs under the app (it can't see appHome()).
-function hostEnv(cfg) {
-  const env = ["GITVIEW_HOST=app", `HERDR_APP_HOME=${appHome()}`];
-  if (cfg.herdr_app) env.push(`GITVIEW_HERDR_APP=${cfg.herdr_app}`);
-  if (cfg.hc) env.push(`GITVIEW_HC=${cfg.hc}`);
-  if (tracing()) env.push(`GITVIEW_TRACE=${traceDir()}/engine.jsonl`);
-  return env;
-}
+// The binary finds the app home, herdr-app and hc from where it's installed
+// (its config.json); only the trace file is passed.
+const traceArgs = () => (tracing() ? ["--trace", `${traceDir()}/engine.jsonl`] : []);
 
 // Runs one `json` op here (it reaches another machine itself, `--on`);
 // resolves with its object, rejects with its error. Callers put "--" before
@@ -35,7 +30,7 @@ export async function gv(args) {
   const tr = tracer();
   try {
     const cfg = await loadConfig();
-    const r = await exec("/usr/bin/env", [...hostEnv(cfg), cfg.bin, "json", ...args]);
+    const r = await exec(cfg.bin, ["json", ...traceArgs(), ...args]);
     let out = null;
     try { out = JSON.parse(r.stdout); } catch { /* reported below */ }
     if (r.code !== 0 || !out || out.error) throw new Error(out?.error ?? (r.stderr || r.stdout || `exit ${r.code}`).trim());
@@ -55,7 +50,7 @@ export async function appCli(args) {
     const cfg = await loadConfig();
     if (!cfg.herdr_app) return null;
     const t0 = Date.now();
-    const r = await exec("/usr/bin/env", [...hostEnv(cfg), cfg.herdr_app, ...args]);
+    const r = await exec(cfg.herdr_app, args);
     tracer().line("exec", { op: `app ${args[0]}`, start: t0, ms: Date.now() - t0, ok: r.code === 0 });
     return JSON.parse(r.stdout);
   } catch {

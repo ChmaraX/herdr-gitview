@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -17,3 +18,101 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test herdr-app/test/*.test.mjs
+
+  # Windows: the engine on its own OS (named pipes, no sh, taskkill). The
+  # node tests read the mods through their symlinks, which a Windows
+  # checkout only makes with core.symlinks on.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git config --global init.defaultBranch main
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --no-fail-fast
+      # What the scenario tests measured and saw (gitview-*.txt).
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts-windows
+          path: target/gitview-*.txt
+          if-no-files-found: ignore
+      - run: node --test herdr-app/test/*.test.mjs
+        shell: bash
+
+  # The Herdr app install end to end, without the app: the bootstrap (on
+  # Windows install.ps1 under Windows PowerShell 5.1) into a private app home
+  # against a stand-in herdr-app and hc (examples/herdr_app_stub.rs): fresh
+  # install, the engine run as the app runs it, an unchanged reinstall, an
+  # upgrade, a foreign mod refused, a byte-exact uninstall. Its transcript
+  # and snapshots are uploaded on every run.
+  install-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # On Windows it also installs with install.ps1 fetched from this
+      # commit by Windows PowerShell 5.1's irm and run from memory (1b).
+      - name: install e2e
+        shell: pwsh
+        env:
+          SCRIPT_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.ps1
+        run: pwsh -NoProfile -File herdr-app/e2e/install-e2e.ps1 -Out e2e-out/${{ runner.os }} -ScriptUrl $env:SCRIPT_URL
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-e2e-${{ runner.os }}
+          path: e2e-out/
+          if-no-files-found: ignore
+
+  # The TUI plugin in the real herdr TUI on Windows, headless: toggle opens
+  # the list and diff panes, the diff follows the list's selection over the
+  # named pipe, toggle closes them (tests/tui-windows.ps1). Pane text and
+  # the transcript are the `tui-windows` artifact.
+  tui-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: pwsh -NoProfile -File tests/tui-windows.ps1 -Binary target/release/herdr-gitview.exe -Out tui-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-windows
+          path: tui-out/
+          if-no-files-found: ignore
+
+  # The TUI plugin's Windows build hook (herdr/install.ps1), run the way
+  # `herdr plugin install` runs it: a source build when the version has no
+  # Windows binary, and a reinstall while the installed exe runs.
+  plugin-install-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/install-windows.ps1

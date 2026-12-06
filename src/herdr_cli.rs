@@ -100,7 +100,7 @@ pub fn server_socket(argv: &[&str], pid: Option<u64>) -> Option<PathBuf> {
         && let Some(sock) = argv.get(pos + 1)
     {
         let sock = PathBuf::from(sock);
-        if sock.exists() {
+        if crate::platform::socket_may_listen(&sock) {
             return Some(sock);
         }
     }

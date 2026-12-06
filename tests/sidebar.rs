@@ -11,7 +11,12 @@
 //!   when it belongs to another tab;
 //! - the width not applied to the new pane;
 //! - the app asked for more than the split and the resize when the layout
-//!   document has the tab (its status costs a process per open).
+//!   document has the tab (its status costs a process per open);
+//! - run as the mods run it (the installed binary, no environment of its
+//!   own): the app home, `herdr-app` and `hc` not found from where it's
+//!   installed.
+// The fakes are Python scripts run by their shebang: Unix only.
+#![cfg(unix)]
 
 mod common;
 
@@ -196,4 +201,36 @@ fn a_tab_in_no_document_and_not_focused_is_an_error_and_splits_nothing() {
         "{reply}"
     );
     assert!(splits(&calls).is_empty(), "{calls:?}");
+}
+
+#[test]
+fn installed_in_an_app_home_it_finds_its_app_and_hc_without_any_environment() {
+    let f = fakes("installed");
+    let home = f.dir.join("app home");
+    let bin_dir = home.join("mods/gitview/bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let bin = bin_dir.join("herdr-gitview");
+    std::fs::copy(env!("CARGO_BIN_EXE_herdr-gitview"), &bin).unwrap();
+    std::fs::write(
+        home.join("mods/gitview/config.json"),
+        json!({"bin": bin, "herdr_app": f.dir.join("herdr-app"), "hc": f.dir.join("hc")})
+            .to_string(),
+    )
+    .unwrap();
+    let log = f.dir.join("app.log");
+    let out = std::process::Command::new(&bin)
+        .args(["json", "sidebar", "--tab", "tb1", "--mod", "gitview-diff"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &f.dir)
+        .env("FAKE_DOCS", json!({"": doc("tb1", "root1")}).to_string())
+        .env("FAKE_STATUS", "{}")
+        .env("FAKE_SPLITTABLE", json!(["root1"]).to_string())
+        .env("FAKE_APP_LOG", &log)
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{reply}");
+    assert_eq!(reply, json!({"pane": "new-root1"}));
+    assert_eq!(splits(&calls(&log)), ["root1"]);
 }

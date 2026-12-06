@@ -17,7 +17,7 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -37,14 +37,15 @@ fn scratch(name: &str) -> Box_ {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("cfg")).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = herdr_gitview::platform::canonical(&dir).unwrap();
     Box_ {
         bin: dir.join("bin"),
         dir,
     }
 }
 
-fn program(path: &Path, executable: bool) {
+#[cfg(unix)]
+fn program(path: &std::path::Path, executable: bool) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "#!/bin/sh\nexit 0\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -69,10 +70,12 @@ fn pick(b: &Box_, env: &[(&str, &str)]) -> Value {
     v
 }
 
+#[cfg(unix)]
 fn at(b: &Box_, name: &str) -> String {
     b.bin.join(name).display().to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn vim_is_taken_where_there_is_no_nvim() {
     let b = scratch("vim");
@@ -86,6 +89,7 @@ fn vim_is_taken_where_there_is_no_nvim() {
     assert_eq!(pick(&b, &[])["editor"]["kind"], "nvim");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_config_then_visual_then_editor_then_the_vi_family() {
     let b = scratch("order");
@@ -117,6 +121,7 @@ fn the_config_then_visual_then_editor_then_the_vi_family() {
     assert_eq!(name(pick(&b, &[])), "nvim");
 }
 
+#[cfg(unix)]
 #[test]
 fn nothing_but_editor_split_like_a_shell_word_list() {
     let b = scratch("only-editor");
@@ -141,6 +146,13 @@ fn nothing_at_all_is_the_system_opener_here_or_an_error_naming_the_config() {
             v,
             json!({"editor": {"argv": ["/usr/bin/open", "-t"], "kind": "system", "name": "open"}})
         );
+    } else if cfg!(windows) {
+        let notepad = v["editor"]["argv"][0].as_str().unwrap_or_default();
+        assert!(
+            notepad.to_lowercase().ends_with(r"\system32\notepad.exe"),
+            "{v}"
+        );
+        assert_eq!(v["editor"]["kind"], "system", "{v}");
     } else {
         assert_eq!(v["editor"], Value::Null);
         let err = v["error"].as_str().unwrap();
@@ -155,6 +167,7 @@ fn nothing_at_all_is_the_system_opener_here_or_an_error_naming_the_config() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn herdr_nvim_is_asked_only_where_nvim_is() {
     let b = scratch("herdr-nvim");

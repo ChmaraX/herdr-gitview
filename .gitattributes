@@ -1,0 +1,3 @@
+# Test fixtures are compared byte for byte (and built into diffs) as LF, on
+# every OS: a Windows checkout would turn them into CRLF.
+tests/fixtures/** -text

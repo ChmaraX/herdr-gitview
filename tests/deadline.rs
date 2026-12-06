@@ -27,11 +27,45 @@ fn scratch(name: &str) -> PathBuf {
 /// Whether the pid in `file` is a live process.
 fn alive(file: &Path) -> bool {
     let pid = std::fs::read_to_string(file).unwrap();
-    Command::new("kill")
-        .args(["-0", pid.trim()])
-        .status()
-        .unwrap()
-        .success()
+    let pid = pid.trim();
+    if cfg!(windows) {
+        let out = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(pid)
+    } else {
+        Command::new("kill")
+            .args(["-0", pid])
+            .status()
+            .unwrap()
+            .success()
+    }
+}
+
+/// A program that starts a long sleep, writes its pid to `pid`, and waits
+/// for it: `sh` here, PowerShell on Windows.
+fn sleeper(pid: &Path) -> Command {
+    if cfg!(windows) {
+        let mut cmd = Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "$p = Start-Process -PassThru -NoNewWindow ping -ArgumentList '-n','60','127.0.0.1'; \
+                 Set-Content -Encoding ascii -Path '{}' -Value $p.Id; Wait-Process -Id $p.Id",
+                pid.display()
+            ),
+        ]);
+        cmd
+    } else {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            &format!("sleep 30 & echo $! > '{}'; wait", pid.display()),
+        ]);
+        cmd
+    }
 }
 
 /// Wait up to 2 s for `file` to have a pid in it.
@@ -52,35 +86,46 @@ fn a_program_past_its_deadline_is_stopped_with_what_it_started() {
     let dir = scratch("unit");
     let pid = dir.join("child.pid");
     let t = Instant::now();
-    let err = output_within(
-        Command::new("sh").args([
-            "-c",
-            &format!("sleep 30 & echo $! > '{}'; wait", pid.display()),
-        ]),
-        None,
-        Duration::from_millis(500),
-    )
-    .unwrap_err();
-    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
-    assert!(format!("{err:#}").contains("sh took more than"), "{err:#}");
+    // PowerShell takes a while to start: give it time to start the sleep.
+    let limit = Duration::from_millis(if cfg!(windows) { 5000 } else { 500 });
+    let err = output_within(&mut sleeper(&pid), None, limit).unwrap_err();
+    assert!(
+        t.elapsed() < limit + Duration::from_secs(3),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(format!("{err:#}").contains(" took more than"), "{err:#}");
     pid_in(&pid);
     assert!(!alive(&pid), "what it started is still running");
 
     // In time: input in, output and exit code out.
+    #[cfg(unix)]
     let out = output_within(
         Command::new("sh").args(["-c", "tr a-z A-Z; echo err >&2; exit 3"]),
         Some(b"hello\n"),
         Duration::from_secs(10),
     )
     .unwrap();
-    assert_eq!(out.stdout, b"HELLO\n");
-    assert_eq!(out.stderr, b"err\n");
+    #[cfg(windows)]
+    let out = output_within(
+        Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            "[Console]::Out.Write([Console]::In.ReadToEnd().ToUpper()); [Console]::Error.Write('err'); exit 3",
+        ]),
+        Some(b"hello\n"),
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), "HELLO");
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim_end(), "err");
     assert_eq!(out.status.code(), Some(3));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `json <args>` with an `hc` whose `connect` hangs (writing the pid of the
+/// `json <args>` with an `hc` (a shell script: Unix only) whose `connect` hangs (writing the pid of the
 /// sleep it started): (seconds taken, reply, the sleep's pid file).
+#[cfg(unix)]
 fn against_hanging_hc(name: &str, args: &[&str]) -> (Duration, serde_json::Value, PathBuf) {
     let dir = scratch(name);
     let pid = dir.join("sleep.pid");
@@ -111,6 +156,7 @@ fn against_hanging_hc(name: &str, args: &[&str]) -> (Duration, serde_json::Value
     (took, reply, pid)
 }
 
+#[cfg(unix)]
 #[test]
 fn ops_that_ask_herdr_core_end_when_it_doesnt_answer() {
     let ops: [(&str, &[&str]); 2] = [

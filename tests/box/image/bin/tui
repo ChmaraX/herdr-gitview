@@ -50,7 +50,7 @@ up() { # up <repo dir>: a fresh herdr server with gitview linked from <repo dir>
   rm -rf "$DIR"; mkdir -p "$DIR"/config/herdr "$DIR"/plugin/bin
   export XDG_CONFIG_HOME=$DIR/config
   # The plugin root: herdr reads the manifest's real path for it, so the manifest is a
-  # real file; the launcher runs bin/herdr-gitview (herdr/install.sh would download it).
+  # real file; its commands run bin/herdr-gitview (herdr/install.sh would download it).
   p=$DIR/plugin
   cp "$repo/herdr-plugin.toml" "$p/"; cp -R "$repo/herdr" "$p/herdr"
   install -m755 "${GITVIEW_BIN:?}" "$p/bin/herdr-gitview"

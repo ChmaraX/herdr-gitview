@@ -1,6 +1,20 @@
 {
-  "global": {
-    "cmd-shift-g": "mod.open:gitview-sidebar",
-    "cmd-g": "mod.open:gitview-tab"
+  "macos": {
+    "global": {
+      "cmd-shift-g": "mod.open:gitview-sidebar",
+      "cmd-g": "mod.open:gitview-tab"
+    }
+  },
+  "linux": {
+    "global": {
+      "ctrl-alt-shift-g": "mod.open:gitview-sidebar",
+      "ctrl-alt-g": "mod.open:gitview-tab"
+    }
+  },
+  "windows": {
+    "global": {
+      "alt-shift-g": "mod.open:gitview-sidebar",
+      "alt-g": "mod.open:gitview-tab"
+    }
   }
 }

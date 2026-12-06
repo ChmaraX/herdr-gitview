@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/793f2e82-17cc-484f-b7e1-75a32e6ee9de
   nvim-only).
 - A truecolor terminal. Pick the `theme` matching its background
   ([Theme](#theme)).
-- macOS or Linux.
+- macOS, Linux or Windows (x64; herdr's plugins are a preview there).
 
 ## Install
 
@@ -79,8 +79,12 @@ Prebuilt binaries, no Rust toolchain needed:
 herdr plugin install ChmaraX/herdr-gitview
 ```
 
-Bind a key in `~/.config/herdr/config.toml` (`cmd+g` is free of herdr's
-defaults; any key works):
+Or, with the installer that also installs the Herdr app's version when the
+app is there: `install.sh --tui` (macOS, Linux) or, in PowerShell,
+`& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ChmaraX/herdr-gitview/main/install.ps1))) -Tui`.
+
+Bind a key in herdr's `config.toml` (`~/.config/herdr/config.toml`;
+`cmd+g` is free of herdr's defaults; any key works):
 
 ```toml
 [[keys.command]]
@@ -222,9 +226,12 @@ scroll_down scroll_up`.
 ```bash
 git clone https://github.com/ChmaraX/herdr-gitview
 cd herdr-gitview
-cargo build --release
+just dev              # cargo build --release, copied to bin/ (what the panes run)
 herdr plugin link "$PWD"
 ```
+
+On Windows, `cargo build --release` and copy
+`target\release\herdr-gitview.exe` to `bin\`.
 
 `cargo test` runs the full suite - parser units, fixture git repos, and
 ratatui render tests. `just release-dry` mirrors CI (fmt, clippy, tests,

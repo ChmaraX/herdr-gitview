@@ -1,6 +1,7 @@
 pub mod annotate;
 pub mod appfile;
 pub mod apphost;
+pub mod appinstall;
 pub mod appjson;
 pub mod applayout;
 pub mod appsetup;
@@ -19,6 +20,7 @@ pub mod list;
 pub mod logx;
 pub mod nvim;
 pub mod orchestrate;
+pub mod platform;
 pub mod popup;
 pub mod preview;
 pub mod remote;

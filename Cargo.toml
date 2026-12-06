@@ -13,6 +13,7 @@ publish = false
 [dependencies]
 anyhow = "1.0.104"
 crossterm = "0.29.0"
+interprocess = "2"
 # `deadline`: a program past its deadline is killed with its process group.
 libc = "0.2"
 ratatui = "0.30.2"
@@ -28,3 +29,6 @@ syntect = { version = "5.3.0", default-features = false, features = ["default-on
 toml = "1.1.3"
 two-face = { version = "0.5.1", default-features = false, features = ["syntect-onig"] }
 unicode-width = "0.2.2"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }

@@ -1,7 +1,7 @@
-//! The app's trace: with `GITVIEW_TRACE=<file>` set (the mods pass it),
-//! each `json <op>` appends one JSON line to that file, so the lead can see
+//! The app's trace: with `json --trace <file> <op>` (the mods pass it while
+//! tracing), the op appends one JSON line to that file, so the lead can see
 //! what the engine did for the person, in order and with timings, beside
-//! the mods' own lines. Unset: nothing is written.
+//! the mods' own lines. Without it nothing is written.
 //!
 //! A line: `{t, mod: "engine", kind: "exec", pid, op, args, ms, git,
 //! execs, remote, ok, same, error?}`.
@@ -57,11 +57,10 @@ pub struct Op {
     started: Instant,
 }
 
-/// Start tracing an op, when `GITVIEW_TRACE` is set.
-pub fn start() -> Option<Op> {
-    let file = std::env::var_os("GITVIEW_TRACE").filter(|f| !f.is_empty())?;
-    Some(Op {
-        file: file.into(),
+/// Start tracing an op into `file` (none when it's empty).
+pub fn start(file: &Path) -> Option<Op> {
+    (!file.as_os_str().is_empty()).then(|| Op {
+        file: file.to_path_buf(),
         started: Instant::now(),
     })
 }
