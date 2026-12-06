@@ -133,6 +133,24 @@ pub fn augment_path() {
     }
 }
 
+/// The processes `pid` started (`pgrep -P`). Windows: none (finding an
+/// nvim by its pid's auto-listen socket is Unix's naming anyway).
+pub fn child_pids(pid: u64) -> Vec<u64> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .output()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|l| l.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The person's home folder: `HOME`, else (Windows) `USERPROFILE`.
 pub fn home_dir() -> Option<PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());

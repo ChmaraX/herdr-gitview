@@ -8,8 +8,8 @@ export const world = { shared: {}, spaces: [], panes: [], focused: null, props: 
 globalThis.__gvWorld = world;
 
 // Fresh state per test.
-export function reset({ spaces = [], panes = [], focused = null, props = null, layout = null } = {}) {
-  Object.assign(world, { shared: {}, spaces, panes, focused, props, layout, runs: [], terminals: [], nextCommand: null, exec: null, readTextFile: null });
+export function reset({ spaces = [], panes = [], focused = null, props = null, layout = null, platform = "macos" } = {}) {
+  Object.assign(world, { shared: {}, spaces, panes, focused, props, layout, platform, runs: [], terminals: [], nextCommand: null, exec: null, readTextFile: null });
 }
 
 const HERDR = `
@@ -28,6 +28,7 @@ export const theme = () => ({});
 export const settings = () => ({});
 export const agents = () => [];
 export const appHome = () => "/tmp/gv-test-home";
+export const window = () => ({ platform: w.platform ?? "macos" });
 export const exec = async (...args) => { if (w.exec) return w.exec(...args); throw new Error("no exec in unit tests"); };
 export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => (w.nextCommand ? w.nextCommand() : new Promise(() => {}));

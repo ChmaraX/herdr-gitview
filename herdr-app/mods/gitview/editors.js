@@ -9,6 +9,7 @@
 
 import { appHome, exec, openOverlay, setShared, shared, spaces, terminals } from "herdr";
 import * as fs from "fs/promises";
+import { windows } from "./path.js";
 import { event, tracer } from "./telemetry.js";
 
 export function editorIn(tab) {
@@ -55,19 +56,22 @@ export function liveEditor(tab) {
 // Where a tab's nvim listens for us: short (a socket path has ~100 bytes),
 // and new for each start: an nvim still quitting removes its socket as it
 // exits, which took the next one's when they shared the path. The tab's
-// older ones go (their editor isn't the tab's any more).
+// older ones go (their editor isn't the tab's any more). On Windows nvim
+// listens on a named pipe, which is no file: nothing to clear.
 export async function socketFor(tab) {
   let h = 0;
   for (const c of String(tab)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const dir = `${appHome()}/data/gitview`;
   const name = `nv-${h.toString(36)}`;
+  const start = (Date.now() % 1e8).toString(36);
+  if (windows()) return `\\\\.\\pipe\\gitview-${name}-${start}`;
   try {
     await fs.mkdir(dir, { recursive: true });
     for (const f of await fs.readdir(dir)) if (f === `${name}.sock` || f.startsWith(`${name}-`)) await fs.unlink(`${dir}/${f}`).catch(() => {});
   } catch {
     // none there
   }
-  return `${dir}/${name}-${(Date.now() % 1e8).toString(36)}.sock`;
+  return `${dir}/${name}-${start}.sock`;
 }
 
 

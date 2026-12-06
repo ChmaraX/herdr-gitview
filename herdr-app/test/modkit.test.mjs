@@ -14,6 +14,17 @@ test("watch batches: git's own churn and ignored folders don't count; the repo i
   assert.deepEqual(batchPaths("/r", ["/r/.git/logs/HEAD"]), []);
 });
 
+test("watch batches on Windows: the app's \\\\?\\C:\\… paths are the repo git names C:/…, case aside", () => {
+  reset({ platform: "windows" });
+  world.shared["gitview.ignored"] = { ":C:/Users/me/r": ["target/"] };
+  const batch = ["\\\\?\\C:\\Users\\me\\r\\src\\a.rs", "\\\\?\\c:\\users\\ME\\r\\b.rs", "\\\\?\\C:\\Users\\me\\r\\target\\x", "\\\\?\\C:\\Users\\me\\r\\.git\\index.lock", "\\\\?\\C:\\Users\\me\\rr\\c.rs"];
+  assert.deepEqual(batchPaths("C:/Users/me/r", batch), ["src/a.rs", "b.rs"]);
+  assert.equal(batchPaths("C:/Users/me/r", ["\\\\?\\C:\\Users\\me\\r"]), "all");
+  // Elsewhere a "\\" is part of a name.
+  reset();
+  assert.deepEqual(batchPaths("/r", ["/r/a\\b"]), ["a\\b"]);
+});
+
 // A cx as the app gives a copy: spawn runs a task, sleep waits.
 const cx = { spawn: (f) => f(cx), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))), notify() {} };
 

@@ -110,9 +110,12 @@ impl App {
         self.call(&["status"])
     }
 
-    /// The herdr-nvim mod's command-line entry, when it's installed.
+    /// The herdr-nvim mod's command-line entry (`.exe` on Windows), when
+    /// it's installed.
     fn herdr_nvim(&self) -> PathBuf {
-        self.home.join("mods/herdr-nvim/bin/herdr-nvim")
+        self.home
+            .join("mods/herdr-nvim/bin")
+            .join(format!("herdr-nvim{}", std::env::consts::EXE_SUFFIX))
     }
 }
 
@@ -256,23 +259,10 @@ fn find_nvim(candidates: Vec<Value>, exclude: &[&str]) -> Option<crate::herdr_cl
 /// TUI runs its server as a `nvim --embed` child: that pid owns it).
 fn nvim_socket_from(argv: &[&str], pid: Option<u64>) -> Option<PathBuf> {
     crate::herdr_cli::server_socket(argv, pid).or_else(|| {
-        child_pids(pid?)
+        crate::platform::child_pids(pid?)
             .into_iter()
             .find_map(crate::herdr_cli::socket_for_pid)
     })
-}
-
-fn child_pids(pid: u64) -> Vec<u64> {
-    Command::new("pgrep")
-        .args(["-P", &pid.to_string()])
-        .output()
-        .map(|out| {
-            String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter_map(|l| l.trim().parse().ok())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Open `file` at `line` in this tab's nvim: the herdr-nvim mod's when it
