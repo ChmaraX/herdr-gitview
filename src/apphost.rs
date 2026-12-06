@@ -1,12 +1,17 @@
 //! The Herdr desktop app, as `herdr-gitview json` and `app-setup` reach it:
 //!
 //! - `herdr-app` changes and reads the window (`do pane.split`, `status`),
-//!   through one client, [`App`]: the binary and the app home, read from the
-//!   environment once ([`App::from_env`]) or given (`app-setup --app
-//!   --home`).
+//!   through one client, [`App`]: the binary and the app home, found once
+//!   ([`App::from_env`]) or given (`app-setup --app --home`).
 //! - `hc` (herdr-core) runs and talks to terminals; `hc connect` gives the
 //!   JSON-RPC API for what the CLI doesn't print (terminal facts, the app's
-//!   layout documents). Binary: `GITVIEW_HC`, else `hc`.
+//!   layout documents). Binary: [`crate::remote::hc_bin`].
+//!
+//! The mods run the installed binary with no environment of their own
+//! (the app's `exec` passes the app's), so it learns its context from where
+//! it is: installed at `<home>/mods/gitview/bin/herdr-gitview`, the home is
+//! that `<home>`, and `herdr-app` and `hc` are what the installer recorded
+//! in `<home>/mods/gitview/config.json` (`herdr_app`, `hc`).
 //!
 //! The gitview TUI itself runs only under the herdr TUI; nothing here
 //! starts or drives its panes.
@@ -42,13 +47,17 @@ pub struct App {
 }
 
 impl App {
-    /// The binary: `GITVIEW_HERDR_APP` (the mods pass the path the installer
-    /// recorded), else `herdr-app` on `PATH`. The home, as the app defines
-    /// it: `$HERDR_APP_HOME`, else `$HOME/.config/herdr-app`.
+    /// The binary: `GITVIEW_HERDR_APP`, else the one the installer recorded
+    /// ([`installed`]), else `herdr-app` on `PATH`. The home: `$HERDR_APP_HOME`,
+    /// else the one this binary is installed in, else the app's default,
+    /// `~/.config/herdr-app`.
     pub fn from_env() -> App {
-        let bin = std::env::var_os("GITVIEW_HERDR_APP").unwrap_or_else(|| "herdr-app".into());
+        let bin = std::env::var_os("GITVIEW_HERDR_APP")
+            .or_else(|| installed().herdr_app.clone().map(PathBuf::into_os_string))
+            .unwrap_or_else(|| "herdr-app".into());
         let home = std::env::var_os("HERDR_APP_HOME")
             .map(PathBuf::from)
+            .or_else(installed_home)
             .unwrap_or_else(|| {
                 crate::platform::home_dir()
                     .unwrap_or_default()
@@ -105,6 +114,36 @@ impl App {
     fn herdr_nvim(&self) -> PathBuf {
         self.home.join("mods/herdr-nvim/bin/herdr-nvim")
     }
+}
+
+/// What the installer recorded beside this binary
+/// (`<home>/mods/gitview/config.json`); empty when it isn't installed.
+#[derive(Default, serde::Deserialize)]
+pub struct Installed {
+    pub herdr_app: Option<PathBuf>,
+    pub hc: Option<PathBuf>,
+}
+
+/// [`Installed`], read once.
+pub fn installed() -> &'static Installed {
+    static INSTALLED: std::sync::OnceLock<Installed> = std::sync::OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        installed_home()
+            .and_then(|home| std::fs::read(home.join("mods/gitview/config.json")).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    })
+}
+
+/// The app home this binary is installed in: `<home>` when it runs as
+/// `<home>/mods/gitview/bin/herdr-gitview`.
+fn installed_home() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bin = exe.parent()?;
+    let gitview = bin.parent()?;
+    let mods = gitview.parent()?;
+    (bin.file_name()? == "bin" && gitview.file_name()? == "gitview" && mods.file_name()? == "mods")
+        .then(|| mods.parent().map(Path::to_path_buf))?
 }
 
 /// One herdr-core API call over `hc connect` (JSON-RPC, one line each).

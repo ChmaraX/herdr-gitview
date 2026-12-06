@@ -8,7 +8,7 @@
 // copy rewrites its own segment file (at most 128 KB, then a new one) once a
 // second when it has lines, and at once on a warn or a mark; past 160 files
 // the oldest go (about 20 MB). The engine appends its own engine.jsonl
-// there (GITVIEW_TRACE, engine.js).
+// there (`json --trace`, engine.js).
 //
 // On unless shared "gitview.trace" is false (the gitview-tracing mod). No
 // file contents, commit messages, note bodies or diff text: paths, keys

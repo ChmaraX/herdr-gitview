@@ -1,4 +1,4 @@
-//! `GITVIEW_TRACE`: the line each `json <op>` appends for the lead to read,
+//! `json --trace FILE <op>`: the line each op appends for the lead to read,
 //! run as the mods run the binary. (The same op on a remote, its `hc exec`
 //! count against the fake hc's own log, is in `tests/remote.rs`.)
 //!
@@ -34,19 +34,18 @@ fn traced(repo: &Path, args: &[&str]) -> bool {
 /// `json <op> --repo REPO …`, traced or not: (succeeded, reply).
 fn run(repo: &Path, args: &[&str], trace: bool) -> (bool, Value) {
     let mut cmd = common::gitview();
-    cmd.arg("json")
-        .arg(args[0])
+    cmd.arg("json");
+    if trace {
+        cmd.arg("--trace").arg(trace_file(repo));
+    }
+    cmd.arg(args[0])
         .args(["--repo", &repo.display().to_string()])
         .args(&args[1..])
         .env("GITVIEW_CONFIG_DIR", repo.join(".git/no-config"))
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@t")
         .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .env_remove("GITVIEW_TRACE");
-    if trace {
-        cmd.env("GITVIEW_TRACE", trace_file(repo));
-    }
+        .env("GIT_COMMITTER_EMAIL", "t@t");
     let out = cmd.output().unwrap();
     (
         out.status.success(),

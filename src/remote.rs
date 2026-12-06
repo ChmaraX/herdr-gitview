@@ -11,9 +11,17 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 
-/// The `hc` binary: `GITVIEW_HC`, else `hc` on `PATH`.
+/// The `hc` binary: `GITVIEW_HC`, else the one the app install recorded
+/// ([`crate::apphost::installed`]), else `hc` on `PATH`.
 pub fn hc_bin() -> OsString {
-    std::env::var_os("GITVIEW_HC").unwrap_or_else(|| "hc".into())
+    std::env::var_os("GITVIEW_HC")
+        .or_else(|| {
+            crate::apphost::installed()
+                .hc
+                .clone()
+                .map(PathBuf::into_os_string)
+        })
+        .unwrap_or_else(|| "hc".into())
 }
 
 /// The git this machine runs: `GITVIEW_GIT`, else `git` on `PATH` — but on

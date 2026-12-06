@@ -812,7 +812,7 @@ do_ gitview.key:r
 expect '"$APP" do gitview.click:probe.rs >/dev/null && [ "$(view_of $TAB path)" = probe.rs ]' "probe.rs (only comments, all added) in the pane"
 python3 -c 'import json,sys; th=json.load(open(sys.argv[1])); print(json.dumps({"background":th["background"],"foreground":th["foreground"],"selection":th["selection"],**{f"ansi{i}":c for i,c in enumerate(th["ansi"])},**th.get("colors",{})}))' \
   "$E2E/catppuccin-frappe.json" >"$CT/theme-colors.json"
-env GITVIEW_HOST=app "$HERDR_APP_HOME/mods/gitview/bin/herdr-gitview" json diff --repo "$S" --path probe.rs --kind "$(view_of $TAB kind)" --theme dark >"$CT/diff.json" || fail "json diff probe.rs"
+"$HERDR_APP_HOME/mods/gitview/bin/herdr-gitview" json diff --repo "$S" --path probe.rs --kind "$(view_of $TAB kind)" --theme dark >"$CT/diff.json" || fail "json diff probe.rs"
 node "$E2E/colors.mjs" "$HERDR_APP_HOME/mods/gitview-diff/diffview.js" "$CT/diff.json" "$CT/theme-colors.json" >"$CT/colors.jsonl" || fail "colors.mjs"
 COMPUTED=$("$PY" "$E2E/contrast.py" computed "$CT/colors.jsonl" "$E2E/catppuccin-frappe.json") && ok "the pane gives the comment a color that reads: $COMPUTED" || fail "the comment's color doesn't read: $COMPUTED"
 echo "$COMPUTED" | python3 -c 'import json,sys; sys.exit(0 if all(o["engine_contrast"] < 3.5 for o in json.load(sys.stdin)) else 1)' \

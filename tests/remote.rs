@@ -164,6 +164,8 @@ fn write(dir: &Path, rel: &str, content: &[u8]) {
 fn build_repo(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
+    // Byte-exact on every OS (a Windows git checks out CRLF by default).
+    git(dir, &["config", "core.autocrlf", "false"]);
     write(dir, "base.txt", b"one\ntwo\nthree\n");
     write(dir, "gone.txt", b"bye\n");
     write(dir, "src/lib.rs", b"fn a() {}\n");
@@ -997,7 +999,7 @@ fn the_trace_counts_each_round_trip_to_the_machine() {
     let trace = w.tmp.join("trace/engine.jsonl");
     let before = w.shim_log().len();
     let mut cmd = common::gitview();
-    cmd.args(["json", "status"]).env("GITVIEW_TRACE", &trace);
+    cmd.args(["json", "--trace"]).arg(&trace).arg("status");
     let (ok, reply) = w.run_with(cmd, &[]);
     assert!(ok, "{reply}");
     let trips = w.shim_log().len() - before;

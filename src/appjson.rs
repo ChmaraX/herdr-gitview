@@ -24,13 +24,21 @@
 //! poll of a repo it knew), but without it always looks the top level up.
 //! Pass `--root` only with a `root` status gave.
 //!
+//! **Trace.** `json --trace FILE <op> …`: the op appends its one trace line
+//! to FILE (see [`crate::trace`]).
+//!
+//! **The app.** The mods run the binary installed in the app home
+//! (`<home>/mods/gitview/bin/`), with no environment of their own: the app
+//! home is the one it's installed in, and `herdr-app` and `hc` are the ones
+//! the installer recorded in `<home>/mods/gitview/config.json` (see
+//! [`crate::apphost`]).
+//!
 //! **Environment.** `GITVIEW_GIT` (the `git` binary; else `git` on `PATH`,
 //! or on macOS the real one behind `/usr/bin/git`'s xcrun shim), `GITVIEW_HC` (the `hc` binary), `GITVIEW_HERDR_APP`
-//! (the `herdr-app` binary), `HERDR_APP_HOME` (the app home, else
-//! `$HOME/.config/herdr-app`), `GITVIEW_CONFIG_DIR` (the folder of
+//! (the `herdr-app` binary), `HERDR_APP_HOME` (the app home), each over
+//! what the install recorded; `GITVIEW_CONFIG_DIR` (the folder of
 //! `config.toml`, else the TUI plugin's own,
-//! `~/.config/herdr/plugins/config/chmarax.gitview`), `GITVIEW_TRACE` (a
-//! file each op appends its one trace line to; see [`crate::trace`]). For
+//! `~/.config/herdr/plugins/config/chmarax.gitview`). For
 //! tests only:
 //! `GITVIEW_CALL_LIMIT_MS` (how long a call to `herdr-app` or herdr-core
 //! may take, else 10 s).
@@ -214,7 +222,13 @@ const MAX_ROWS: usize = 5000;
 const LOG_LIMIT: usize = 200;
 
 pub fn run(args: &[String]) -> Result<()> {
-    let trace = crate::trace::start();
+    // `--trace FILE` before the op: append this op's trace line there.
+    let (trace, args) = match args {
+        [flag, file, rest @ ..] if flag == "--trace" => {
+            (crate::trace::start(Path::new(file)), rest)
+        }
+        _ => (None, args),
+    };
     let (op, rest) = args
         .split_first()
         .map_or(("", &[][..]), |(o, r)| (o.as_str(), r));
