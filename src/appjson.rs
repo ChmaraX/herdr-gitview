@@ -343,7 +343,7 @@ impl Args {
         }
         if machine == crate::remote::Machine::Local
             && dir.join(".git").exists()
-            && let Ok(root) = dir.canonicalize()
+            && let Ok(root) = crate::platform::canonical(dir)
         {
             return Ok(Repo { root, machine });
         }

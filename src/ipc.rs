@@ -1,4 +1,5 @@
-//! IPC between the two panes over a local socket (a Unix domain socket).
+//! IPC between the two panes over a local socket: a Unix domain socket, or
+//! on Windows a named pipe ([`crate::platform::local_socket`] names it).
 //!
 //! Framing: one JSON object per `\n`-terminated line (`serde_json`).
 //! - **preview** is the listener: it binds the socket and accepts one client.
@@ -202,7 +203,7 @@ impl Write for Shared {
 
 /// The local socket the view file `sock` stands for.
 fn name_of(sock: &Path) -> std::io::Result<Name<'static>> {
-    sock.to_path_buf().to_fs_name::<GenericFilePath>()
+    crate::platform::local_socket(sock).to_fs_name::<GenericFilePath>()
 }
 
 impl Conn {

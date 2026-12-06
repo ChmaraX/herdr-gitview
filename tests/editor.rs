@@ -37,7 +37,7 @@ fn scratch(name: &str) -> Box_ {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::create_dir_all(dir.join("cfg")).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = herdr_gitview::platform::canonical(&dir).unwrap();
     Box_ {
         bin: dir.join("bin"),
         dir,

@@ -124,6 +124,33 @@ pub fn system_opener() -> Option<(Vec<String>, &'static str)> {
     }
 }
 
+/// The local socket a view's socket file `path` stands for: that path on
+/// Unix; on Windows, where a socket is a named pipe and not a file, the pipe
+/// `\\.\pipe\herdr-gitview-<hash of the path>-<file name>`, so it is
+/// unique per path and still reads like the file it stands for.
+pub fn local_socket(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        let full = path.to_string_lossy();
+        let mut hash: u32 = 0x811c_9dc5;
+        for byte in full.as_bytes() {
+            hash ^= u32::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        PathBuf::from(format!(r"\\.\pipe\herdr-gitview-{hash:08x}-{name}"))
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Whether something listens on the local socket `endpoint` (from
+/// [`local_socket`]), as far as can be told without connecting: on Unix
+/// the socket file is there; a pipe is no file, so on Windows a caller
+/// tries it.
+pub fn socket_may_listen(endpoint: &Path) -> bool {
+    cfg!(windows) || endpoint.exists()
+}
+
 /// `path` canonicalized, without Windows' verbatim prefix: `\\?\C:\x` is
 /// `C:\x`, `\\?\UNC\host\share` is `\\host\share`, so it reads and compares
 /// like the paths git and the app give. Elsewhere [`std::fs::canonicalize`].

@@ -23,9 +23,9 @@ jobs:
           node-version: 22
       - run: node --test herdr-app/test/*.test.mjs
 
-  # Windows: the engine builds on its own OS, tests included (they run
-  # from the IPC commit on). The node tests read the mods through their
-  # symlinks, which a Windows checkout only makes with core.symlinks on.
+  # Windows: the engine on its own OS (named pipes, no sh, taskkill). The
+  # node tests read the mods through their symlinks, which a Windows
+  # checkout only makes with core.symlinks on.
   test-windows:
     runs-on: windows-latest
     steps:
@@ -45,6 +45,13 @@ jobs:
       - run: git config --global init.defaultBranch main
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --no-run
+      - run: cargo test --no-fail-fast
+      # What the scenario tests measured and saw (gitview-*.txt).
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts-windows
+          path: target/gitview-*.txt
+          if-no-files-found: ignore
       - run: node --test herdr-app/test/*.test.mjs
         shell: bash

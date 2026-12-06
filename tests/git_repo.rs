@@ -62,11 +62,13 @@ fn fixture(name: &str) -> TempRepo {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
+    // Byte-exact on every OS (a Windows git checks out CRLF by default).
+    git(&dir, &["config", "core.autocrlf", "false"]);
     write(&dir, "base.txt", "one\ntwo\n");
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "base"]);
     // canonicalize: macOS /tmp is a symlink to /private/tmp
-    let dir = dir.canonicalize().unwrap();
+    let dir = herdr_gitview::platform::canonical(&dir).unwrap();
     let repo = Repo::discover(&dir).unwrap();
     TempRepo { dir, repo }
 }

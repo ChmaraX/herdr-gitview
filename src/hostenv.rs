@@ -14,8 +14,10 @@ pub struct HostEnv {
     pub own_pane: Option<String>,
     /// The preview pane's id (`GITVIEW_PREVIEW_PANE`, list side only).
     pub preview_pane: Option<String>,
-    /// The view's IPC socket (`GITVIEW_SOCKET`); also the base path for
-    /// popup answer files and the nvim remote socket.
+    /// The view's IPC socket file in the views folder (`GITVIEW_SOCKET`);
+    /// also the base path for popup answer files and the nvim server. On
+    /// Windows the socket itself is a named pipe named after it
+    /// ([`crate::platform::local_socket`]).
     pub socket: Option<PathBuf>,
 }
 
@@ -33,10 +35,11 @@ impl HostEnv {
         self.own_pane.is_some()
     }
 
-    /// The nvim remote-control socket, derived from the IPC socket path.
+    /// The nvim remote-control socket (`--listen`), derived from the IPC
+    /// socket path.
     pub fn nvim_server(&self) -> Option<PathBuf> {
         let mut path = self.socket.clone()?;
         path.set_extension("nvim");
-        Some(path)
+        Some(crate::platform::local_socket(&path))
     }
 }

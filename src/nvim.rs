@@ -20,11 +20,17 @@ fn remote_command(editor: &str, server: Option<&Path>, args: &[&str]) -> Option<
         return None;
     }
     let server = server?;
-    if !server.exists() {
+    if !crate::platform::socket_may_listen(server) {
         return None;
     }
     let mut cmd = Command::new(editor);
-    cmd.arg("--server").arg(server).args(args);
+    // A client only: no UI of its own (on Windows one would start without
+    // it) and none of the person's config.
+    cmd.args(["--headless", "--clean", "--server"])
+        .arg(server)
+        .args(args)
+        .stdin(std::process::Stdio::null());
+    crate::platform::quiet(&mut cmd);
     Some(cmd)
 }
 

@@ -78,17 +78,39 @@ pub fn fixture(name: &str) -> TempRepo {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
+    // Byte-exact on every OS (a Windows git checks out CRLF by default).
+    git(&dir, &["config", "core.autocrlf", "false"]);
     write(&dir, "base.txt", "one\ntwo\n");
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "base"]);
-    let dir = dir.canonicalize().unwrap(); // macOS /tmp symlink
+    // macOS /tmp is a symlink; on Windows no `\\?\` prefix, which git refuses.
+    let dir = herdr_gitview::platform::canonical(&dir).unwrap();
     TempRepo { dir }
 }
 
-/// A fake `herdr` executable: logs every invocation (one line of argv per
-/// call) to `<dir>/herdr.log`, answers `--version` with 0.7.4, `plugin pane
-/// open` with a canned pane object, and `pane get` with success unless
-/// `<dir>/popup-dead` exists.
+/// `examples/fake_herdr.rs` as a program: `cargo test` builds it into
+/// `<target>/<profile>/examples/` (a filtered `cargo test --test x` doesn't:
+/// then `cargo build --example fake_herdr` first). The herdr-gitview binary
+/// is in `<target>/<profile>/` too.
+fn fake_herdr_exe() -> PathBuf {
+    let profile = Path::new(env!("CARGO_BIN_EXE_herdr-gitview"))
+        .parent()
+        .unwrap();
+    let exe = profile
+        .join("examples")
+        .join(format!("fake_herdr{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        exe.exists(),
+        "no {}: run `cargo build --example fake_herdr` (`cargo test` builds it)",
+        exe.display()
+    );
+    exe
+}
+
+/// A fake `herdr` executable (`examples/fake_herdr.rs`, copied into `dir`):
+/// logs every invocation (one line of argv per call) to `<dir>/herdr.log`,
+/// answers `--version` with 0.7.4, `plugin pane open` with a canned pane
+/// object, and `pane get` with success unless `<dir>/popup-dead` exists.
 pub struct FakeHerdr {
     pub bin: PathBuf,
     pub log: PathBuf,
@@ -97,41 +119,13 @@ pub struct FakeHerdr {
 
 impl FakeHerdr {
     pub fn install(dir: &Path) -> FakeHerdr {
-        let bin = dir.join("herdr");
-        let log = dir.join("herdr.log");
-        let dead_marker = dir.join("popup-dead");
-        let script = format!(
-            r#"#!/bin/sh
-echo "$@" >> "{log}"
-case "$1" in
-  --version)
-    echo "herdr 0.7.4" ;;
-  plugin)
-    # plugin pane open / focus
-    echo '{{"id":"cli:plugin","result":{{"plugin_pane":{{"pane":{{"pane_id":"wT:pPOP","tab_id":"wT:t1"}}}}}}}}' ;;
-  pane)
-    if [ "$2" = "get" ] && [ -f "{dead}" ]; then
-      echo '{{"error":{{"code":"pane_not_found","message":"gone"}}}}'
-      exit 1
-    fi
-    echo '{{"id":"cli:pane","result":{{}}}}' ;;
-  *)
-    echo '{{"id":"cli","result":{{}}}}' ;;
-esac
-"#,
-            log = log.display(),
-            dead = dead_marker.display(),
-        );
-        std::fs::write(&bin, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let built = fake_herdr_exe();
+        let bin = dir.join(built.file_name().unwrap());
+        std::fs::copy(&built, &bin).unwrap_or_else(|e| panic!("copying {}: {e}", built.display()));
         FakeHerdr {
             bin,
-            log,
-            dead_marker,
+            log: dir.join("herdr.log"),
+            dead_marker: dir.join("popup-dead"),
         }
     }
 

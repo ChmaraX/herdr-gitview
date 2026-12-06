@@ -45,6 +45,11 @@ impl preview::EditorHost for RecordingEditor {
     }
 }
 
+/// How long nothing must move for the panes to count as settled: longer
+/// than one git call takes, which on Windows (a process start costs tens of
+/// ms) is longer.
+const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 600 } else { 150 });
+
 /// Both panes, wired and pumpable.
 struct World {
     repo: TempRepo,
@@ -145,7 +150,7 @@ impl World {
 
             if moved {
                 quiet_since = Instant::now();
-            } else if quiet_since.elapsed() > Duration::from_millis(150) {
+            } else if quiet_since.elapsed() > QUIET {
                 return; // quiescent
             }
             assert!(Instant::now() < deadline, "pump did not quiesce");
@@ -667,6 +672,10 @@ fn rapid_browsing_through_large_files_lands_the_final_diff() {
     let landed = last_press.elapsed();
     w.wait_colored();
     let colored = last_press.elapsed();
+    write_perf(
+        &w,
+        &format!("final diff landed {landed:?} after the last press, colored after {colored:?}\n"),
+    );
     // Before the rework a full rebuild per file queued up: 3.3 s (release)
     // and 37 s (debug) until the final diff landed. Now it's milliseconds.
     assert!(
@@ -735,12 +744,16 @@ fn rapid_browsing_through_large_files_lands_the_final_diff() {
         "a prefetched neighbor paints colored at once: {stepped:?}"
     );
 
-    let mut report = format!(
-        "rapid browse: {} files x {} lines, {} j presses\nfinal diff landed {landed:?} after the last press, colored after {colored:?}\n",
-        FILES,
-        big.lines().count(),
-        FILES - 1
+    write_perf(
+        &w,
+        &format!("final diff landed {landed:?} after the last press, colored after {colored:?}\n"),
     );
+}
+
+/// `target/gitview-perf.txt`: each Show's first paint and coloring, and each
+/// prefetch, after `headline`.
+fn write_perf(w: &World, headline: &str) {
+    let mut report = format!("rapid browse: 11 files, 10 j presses\n{headline}");
     for t in w.preview.telemetry.shows() {
         let paint = t
             .first_paint

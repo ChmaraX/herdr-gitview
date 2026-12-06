@@ -392,6 +392,8 @@ fn after_a_double_dash_everything_is_positional() {
 /// still globs operands after `--`. Before the fix, staging one row also
 /// staged its unselected siblings and discarding it destroyed their edits
 /// (issue #21).
+// A file named `*` can't exist on Windows.
+#[cfg(unix)]
 #[test]
 fn glob_named_files_act_only_on_the_selected_file() {
     let repo = fixture("json-literal-pathspec");
@@ -732,8 +734,13 @@ fn a_diff_of_a_path_outside_the_repo_is_refused_as_file_refuses_it() {
     let _ = std::fs::remove_file(&outside);
 
     write(d, "sub/new.txt", "fresh\n");
-    write(d, "odd\nname.txt", "fresh\n");
-    for path in ["sub/new.txt", "./sub/new.txt", "odd\nname.txt"] {
+    let mut paths = vec!["sub/new.txt", "./sub/new.txt"];
+    // Windows file names can't hold a newline.
+    if cfg!(unix) {
+        write(d, "odd\nname.txt", "fresh\n");
+        paths.push("odd\nname.txt");
+    }
+    for path in paths {
         let v = gv(d, &["diff", "--path", path, "--kind", "untracked"]);
         assert_eq!(v["rows"].as_array().unwrap().len(), 1, "{path}: {v}");
     }
