@@ -66,7 +66,7 @@ line you're on. You never leave Herdr.
 - **git** on `PATH`.
 - An editor for `Enter`: [herdr-nvim](https://github.com/ChmaraX/herdr-nvim),
   else nvim, vim, `$VISUAL`/`$EDITOR`, or the system's default app.
-- macOS, Linux or Windows (x64).
+- macOS, Linux or Windows (x64; Windows support is experimental).
 
 ## Install
 
@@ -76,7 +76,9 @@ With the Herdr app open, on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/ChmaraX/herdr-gitview/main/install.sh | sh -s -- --app
 ```
 
-On Windows, in PowerShell:
+On Windows (experimental: new, and little used on real machines yet; please
+[open an issue](https://github.com/ChmaraX/herdr-gitview/issues) if something
+breaks), in PowerShell:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ChmaraX/herdr-gitview/main/install.ps1))) -App
