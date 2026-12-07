@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/793f2e82-17cc-484f-b7e1-75a32e6ee9de
   nvim-only).
 - A truecolor terminal. Pick the `theme` matching its background
   ([Theme](#theme)).
-- macOS, Linux or Windows (x64; herdr's plugins are a preview there).
+- macOS, Linux or Windows (x64; experimental, and herdr's plugins are a preview there).
 
 ## Install
 
