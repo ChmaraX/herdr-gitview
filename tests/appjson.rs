@@ -24,6 +24,9 @@
 //! - a huge diff's last sent rows left without syntax colors (only the
 //!   rows sent are highlighted, so a cap counted wrong shows as plain
 //!   text);
+//! - a file whose grammar is embedded (Gherkin's `.feature`, which
+//!   two-face lacks) drawn as plain text, or parsed with the wrong syntax
+//!   set (no error, one color per row);
 //! - HEAD's commit or branch misread: before the first commit, on a branch,
 //!   detached;
 //! - branch scope or history before the first commit failing with git's
@@ -694,6 +697,83 @@ fn status_names_heads_commit_and_branch_as_git_has_them() {
     let st = gv(d, &["status"]);
     assert_eq!(st["branch"], "fresh");
     assert_eq!(st["head"], Value::Null, "before the first commit");
+}
+
+#[test]
+fn a_feature_files_diff_has_gherkin_colors() {
+    let repo = fixture("json-gherkin");
+    let d = &repo.dir;
+    write(
+        d,
+        "login.feature",
+        "Feature: Log in\n\n  Scenario: ok\n    Given a user\n",
+    );
+    common::git(d, &["add", "login.feature"]);
+    common::git(d, &["commit", "-qm", "feature"]);
+    write(
+        d,
+        "login.feature",
+        "Feature: Log in\n\n  Scenario: ok\n    Given a user\n\n  @smoke\n  Scenario: added\n    Given a user \"bob\" with 3 tries\n",
+    );
+    let v = gv(
+        d,
+        &[
+            "diff",
+            "--path",
+            "login.feature",
+            "--kind",
+            "modified",
+            "--theme",
+            "dark",
+        ],
+    );
+    let rows = v["rows"].as_array().unwrap();
+    // The code's spans of the row whose text is `text` (after the gutter).
+    let code = |text: &str| -> Vec<Value> {
+        let row = rows
+            .iter()
+            .find(|r| {
+                let spans = r["s"].as_array().unwrap();
+                let g = spans.iter().position(|s| s[1] == "@gutter").unwrap();
+                spans[g + 1..]
+                    .iter()
+                    .map(|s| s[0].as_str().unwrap())
+                    .collect::<String>()
+                    == text
+            })
+            .unwrap_or_else(|| panic!("no row {text:?} in {rows:?}"));
+        let spans = row["s"].as_array().unwrap();
+        let g = spans.iter().position(|s| s[1] == "@gutter").unwrap();
+        spans[g + 1..].to_vec()
+    };
+    let colors = |spans: &[Value]| {
+        let mut c: Vec<&str> = spans.iter().map(|s| s[1].as_str().unwrap()).collect();
+        c.sort();
+        c.dedup();
+        c.len()
+    };
+    // `Scenario`, `: `, `added`: keyword, punctuation, title.
+    let scenario = code("  Scenario: added");
+    assert!(colors(&scenario) >= 3, "Scenario row colored: {scenario:?}");
+    // `Given`, the plain text, `"bob"`, `3`.
+    let step = code("    Given a user \"bob\" with 3 tries");
+    assert!(colors(&step) >= 3, "step row colored: {step:?}");
+    let tag = code("  @smoke");
+    assert!(
+        tag.iter()
+            .any(|s| s[0].as_str().unwrap().trim() == "@smoke"),
+        "the tag is its own span: {tag:?}"
+    );
+    // The keyword's color differs from the step's plain text.
+    let given = step
+        .iter()
+        .find(|s| s[0].as_str().unwrap().trim() == "Given")
+        .expect("Given span");
+    let plain = step
+        .iter()
+        .find(|s| s[0].as_str().unwrap().contains("a user"))
+        .expect("text span");
+    assert_ne!(given[1], plain[1], "Given in the keyword color: {step:?}");
 }
 
 #[test]
