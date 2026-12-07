@@ -97,11 +97,14 @@ export function location(keep) {
   // A mod pane, herdr-nvim's nvim, or nothing in the tab (a dialog over
   // it): the place stays.
   const nvim = pane?.terminal && herdrNvimPanes(f.tab).some((p) => p.pane === pane.pane);
-  if (keep && keep.tab === f?.tab && ((pane && !pane.terminal) || nvim || (!f?.pane && !f?.terminal))) return keep;
+  const facts = { pane: f?.pane ?? null, terminal: f?.terminal ?? null, paneCwd: pane?.cwd ?? null, focusCwd: f?.cwd ?? null, folder: space?.folder ?? null };
+  if (keep && keep.tab === f?.tab && ((pane && !pane.terminal) || nvim || (!f?.pane && !f?.terminal))) return { ...keep, from: { via: "keep", ...facts } };
+  const via = pane?.cwd ? "pane" : f?.cwd ? "focus" : space?.folder ? "space" : "none";
   return {
     cwd: pane?.cwd || f?.cwd || space?.folder || null,
     on,
     space: space?.id ?? null,
     tab: f?.tab ?? null,
+    from: { via, ...facts },
   };
 }
