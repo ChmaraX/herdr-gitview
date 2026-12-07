@@ -1,5 +1,6 @@
 // gitview for the Herdr app: the file list. It takes the place of the stock
-// Changes panel (the layout's `changes` slot; it follows the shown space),
+// Changes panel (the layout's `changes` slot: one gitview per tab, tabs.js;
+// the panel follows the tab, placement.js),
 // and is the right half of cmd-g's gitview tab (props {cwd, on, space, tab,
 // own}); placement.js holds what differs. Clicking a file (or j/k onto it)
 // shows its diff in the tab's diff pane (mod gitview-diff), full height
@@ -13,21 +14,20 @@
 
 import { View } from "gpui-kit";
 import { v_flex, TextareaState } from "gpui-base";
-import { focused, notify, panes, props, shared, theme } from "herdr";
+import { focused, notify, panes, props, spaces, theme } from "herdr";
 import { Tracer, event, run } from "./telemetry.js";
 import { endTerminal, gv, labelled, message, onArgs } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, setHandoff, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
-import { diffPane, panelDiffPanes, panelState, herdrNvimPanes, takePlace } from "./layout.js";
+import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, openTabs, setHandoff, setOpenTab, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
+import { aimAt, diffPane, panelState, herdrNvimPanes, takePlace } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
 import { listPlacement } from "./placement.js";
 import { staleWhy } from "./notice.js";
 import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, setEditor } from "./editors.js";
 import { FileList } from "./filelist.js";
-import { History } from "./history.js";
 import { knowEditor, openNvim } from "./nvim.js";
-import { Scroller } from "./scroller.js";
+import { TabView, forwardTo } from "./tabs.js";
 import { unzoom } from "./zoom.js";
 import { footer } from "./chrome.js";
 import { chipsFor, handleKey, runCommand, showKeys } from "./keys.js";
@@ -42,35 +42,16 @@ export default class GitList extends View {
     this.tr = new Tracer("list", () => ({ tab: this.tab(), space: this.ctx?.space }), () => this.traceState());
     this.tr.start(cx);
     this.place = listPlacement(props()); // props(): read here only (placement.js)
-    this.cycle = this.place.cycle(); // the panel's show/hide (placement.js)
+    this.follow = this.place.follow(); // the panel follows the tab (placement.js)
+    // The shown tab's gitview (tabs.js); the panel keeps one per tab it's
+    // open in, cmd-g's list its own tab's.
+    this.tabs = new Map(); // tab → TabView
+    this.cur = this.newTab(this.place.at());
+    if (this.cur.at) this.tabs.set(this.cur.at.tab, this.cur);
     this.handle = cx.focus_handle();
-    this.scroll = new Scroller("gitview-list");
-    // Enter commits, Shift-Enter starts a new line (as the composer); one
-    // line high until the message has more (v1 wrote it in nvim).
-    this.commitInput = TextareaState.new({ placeholder: "Commit message", rows: 1 });
-    this.commitInput.set_auto_grow(1, 8);
-    this.commitInput.on("change", (_e, cx) => cx.notify());
-    this.commitInput.on("submit", (_e, cx) => this.commit(cx));
-    this.commitInput.on("focus", (_e, cx) => {
-      this.typing = true;
-      // `c`, or a click into it while the app's focus is on this pane: it
-      // has both. Else (another pane has the app's focus) the app's focus
-      // comes here too, then the message gets the keys again.
-      if (this.place.hasAppFocus()) this.viaApp = true;
-      else if (!this.viaApp) this.focusList(cx, { then: "input" });
-      cx.notify();
-    });
-    this.commitInput.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.width = 0; // layout px
-    this.mode = "files";
-    this.scope = "worktree";
-    this.work = null; // FileList: the changed files
-    this.commitFiles = null; // FileList: a commit's files (history)
-    this.history = new History(false);
-    this.noteSel = 0;
     this.seen = { asks: {} };
     this.roots = new Map(); // "<machine>:<folder>" → its repo's root
-    this.tops = {}; // each view's scroll (setMode)
     this.noSubmodules = new Set(); // repos (keys) whose status needs --ignore-submodules
     this.flash = new Flash(cx);
     this.loads = new Loads((m) => this.flash.set(m));
@@ -85,12 +66,15 @@ export default class GitList extends View {
       this.acting = null;
       this.refresh(cx, { quiet: true, why: "revive" });
     };
-    this.watcher = {};
-    // What render notices (stale(): another repo, space or tab, a stamp,
-    // the pane's ask, the panel's edges) is acted on from a task of this
-    // copy's own, and from a light timer: a hidden or covered copy isn't
-    // drawn, but its timers run.
-    this.kick = debounced(cx, 0, (cx) => this.notice(cx));
+    // What render notices (stale(): the tab or the panel moved, a stamp,
+    // the pane's ask) is acted on from a task of this copy's own, and from
+    // light timers: a hidden or covered copy isn't drawn, but its timers
+    // run. The tab switch every 100 ms: switching back shows its gitview
+    // at once.
+    this.kick = debounced(cx, 0, (cx) => {
+      this.notice(cx);
+      cx.notify(); // another tab's gitview, shown
+    });
     cx.timer.every(300, (cx) => {
       const r = this.reviveAt;
       if (r && Date.now() >= r.due) {
@@ -102,7 +86,12 @@ export default class GitList extends View {
       this.notice(cx);
       cx.notify();
     });
-    this.refresh(cx);
+    if (this.follow) cx.timer.every(100, (cx) => {
+      if (!this.follow.stale()) return;
+      this.notice(cx);
+      cx.notify();
+    });
+    if (this.cur.at) this.refresh(cx);
     // Polls, while it's on screen: a remote repo every 4 s while the person
     // works in gitview (the list or the tab's diff pane has the keys), else
     // every 10 s; a local one is the folder watch's, polled only after 30 s
@@ -152,9 +141,31 @@ export default class GitList extends View {
     return has && Boolean(this.viaApp);
   }
 
-  // The tab whose diff pane this list drives.
+  // A tab's gitview, aimed at `at` ({tab, cwd, on, space}; null: none
+  // yet), with its own commit message box: Enter commits, Shift-Enter
+  // starts a new line (as the composer); one line high until the message
+  // has more (v1 wrote it in nvim).
+  newTab(at) {
+    const input = TextareaState.new({ placeholder: "Commit message", rows: 1 });
+    input.set_auto_grow(1, 8);
+    input.on("change", (_e, cx) => cx.notify());
+    input.on("submit", (_e, cx) => this.commit(cx));
+    input.on("focus", (_e, cx) => {
+      this.typing = true;
+      // `c`, or a click into it while the app's focus is on this pane: it
+      // has both. Else (another pane has the app's focus) the app's focus
+      // comes here too, then the message gets the keys again.
+      if (this.place.hasAppFocus()) this.viaApp = true;
+      else if (!this.viaApp) this.focusList(cx, { then: "input" });
+      cx.notify();
+    });
+    input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    return new TabView(at, input);
+  }
+
+  // The tab whose diff pane this list drives: the shown gitview's.
   tab() {
-    return this.place.tab(this.ctx);
+    return this.cur.at?.tab ?? null;
   }
 
   // The file list the shown view acts on (none in history and notes).
@@ -164,32 +175,32 @@ export default class GitList extends View {
 
   // ---- data ---------------------------------------------------------------
 
-  // Keyed by the repo, not the folder: two terminals in one repo's
-  // folders (or /tmp and /private/tmp) are the same list. A folder not seen
-  // yet keys by itself until its status says which repo it's in.
-  context() {
-    const loc = this.place.context(this.ctx);
-    const repo = this.roots.get(`${loc.on ?? ""}:${loc.cwd}`) ?? loc.cwd;
-    return { ...loc, key: JSON.stringify([repo, loc.on, this.scope]) };
+  // Where `tv` (a tab's gitview) looks: the place it was opened on, keyed
+  // by the repo, not the folder: two folders of one repo (or /tmp and
+  // /private/tmp) are the same list. A folder not seen yet keys by itself
+  // until its status says which repo it's in. Null: not opened anywhere.
+  context(tv = this.cur) {
+    const at = tv.at;
+    if (!at) return null;
+    const repo = this.roots.get(`${at.on ?? ""}:${at.cwd}`) ?? at.cwd;
+    return { ...at, key: JSON.stringify([repo, at.on ?? null, tv.scope]) };
   }
 
   // Whether something notice() acts on changed (render and the timer ask;
   // no side effects): the facts for notice.js staleWhy.
   stale() {
     const tab = this.tab();
-    const shown = this.place.shown();
+    const shown = this.place.shown() && Boolean(this.cur.at);
     const rec = shown && this.place.closesForHerdrNvim ? handoffIn(tab) : null;
     const ctx = shown ? this.context() : null;
     const why = staleWhy({
       panesMoved: this.loads.panesMoved(),
-      cycle: this.cycle && { was: this.cycle.shown, aside: this.cycle.asideStale() },
+      follow: Boolean(this.follow?.stale()),
       shown,
       handoff: rec && { seen: rec.seen, nvim: this.handoffPanes(tab, rec).length > 0, nvimSeen: this.nvimSeen },
       stamp: shown && stampMoved(this.watcher),
       key: ctx?.key,
       wasKey: this.ctx?.key,
-      tab: ctx?.tab,
-      wasTab: this.ctx?.tab,
       ask: shown ? askIn(tab)?.seq ?? 0 : 0,
       askSeen: this.seen.asks[tab] ?? 0,
     });
@@ -205,33 +216,71 @@ export default class GitList extends View {
   // command, and from the kick task or the timer after stale().
   notice(cx) {
     this.loads.panesClosed(cx);
-    this.cycle?.stepAside();
-    this.onEdge(this.cycle?.look(), cx);
-    if (!this.place.shown()) return;
+    const step = this.follow?.look();
+    if (step) this.onStep(step, cx);
+    if (!this.place.shown() || !this.cur.at) return;
     const ctx = this.context();
-    const tabChanged = ctx.tab !== this.ctx?.tab;
     const stamped = Boolean(followStamp(this.watcher)); // another list's watch saw the repo change
-    if (ctx.key !== this.ctx?.key || stamped) this.refresh(cx, { quiet: ctx.key === this.ctx?.key, why: ctx.key !== this.ctx?.key ? `place ${ctx.key}` : "stamp" });
-    else if (tabChanged) this.ctx = { ...this.ctx, tab: ctx.tab, space: ctx.space };
-    // Another tab: its pane's file, and whether that changed meanwhile (its
-    // view is rewritten when its rev moved: the pane reloads it).
-    if (tabChanged) {
-      this.adoptPane();
-      this.followSelection();
-    }
+    const moved = ctx.key !== this.ctx?.key; // not loaded yet, or another scope
+    if (moved || stamped) this.refresh(cx, { quiet: !moved, why: moved ? `place ${ctx.key}` : "stamp" });
     this.followAsk(cx);
     if (this.place.closesForHerdrNvim) this.followHandoff(cx); // it hands its diff to herdr-nvim
   }
 
-  // The panel's edge (placement.js cycleEdge): a hide closes the unit in
-  // the shown space's tabs (the diff panes first), a show opens the file.
-  onEdge(edge, cx) {
-    if (edge) event("list", { edge: edge === "shown" ? "shown" : { hidden: [...edge.hidden] } });
-    if (edge === "shown") this.openOnShow(cx);
-    else if (edge?.hidden) {
-      for (const pane of panelDiffPanes()) if (edge.hidden.has(pane.tab)) run("pane.close", { pane: pane.pane });
-      this.closeUnit(edge.hidden, cx);
+  // What the panel's look found (placement.js PanelFollow): gitview closed
+  // in a tab, opened in one, or another tab shown.
+  onStep(step, cx) {
+    if (step.close || step.open || step.arrived) this.tr.line("state", { follow: { tab: step.tab, arrived: step.arrived, open: step.open, close: step.close } });
+    if (step.close) this.closeTab(step.close, cx);
+    if (step.open) this.openTab(step.open, cx);
+    else if (step.arrived) this.showTab(step.tab);
+  }
+
+  // Another tab shows: its gitview as it was left (none loaded since a
+  // restart: from where it was opened). The pane's file follows the list's
+  // if it moved meanwhile. A tab where it isn't open leaves the shown one
+  // as it is (the panel hides).
+  showTab(tab) {
+    const live = new Set(spaces().flatMap((s) => s.tabs.map((t) => t.id)));
+    for (const t of this.tabs.keys()) if (!live.has(t)) this.tabs.delete(t); // tabs that are gone
+    let tv = this.tabs.get(tab);
+    if (!tv) {
+      const at = openTabs()?.[tab];
+      if (!at) return;
+      tv = this.newTab({ tab, ...at });
+      this.tabs.set(tab, tv);
     }
+    this.cur = tv;
+    this.followSelection();
+  }
+
+  // Opened in `tab` (cmd-shift-g, the Changes button): aimed at where the
+  // person is there now (layout.js aimAt). Its gitview from before, if
+  // any, is reused: the same repo keeps its view and selection
+  // (refresh: FileList.update); another one starts on its files.
+  openTab(tab, cx) {
+    const tv = this.tabs.get(tab) ?? this.newTab(null);
+    this.tabs.set(tab, tv);
+    this.cur = tv;
+    // A load: the list says "Loading changes…" meanwhile.
+    this.loads.run(cx, "open", async (cx) => {
+      const at = await aimAt(tab);
+      setOpenTab(tab, at);
+      tv.at = { tab, ...at };
+      this.tr.line("state", { opened: tab, at: { cwd: at.cwd, on: at.on, terminal: at.terminal } });
+      if (this.cur === tv) this.openOnShow(cx);
+      else this.refresh(cx, {}, tv);
+    });
+  }
+
+  // Closed in `tab` (hidden there, or Files): its unit closes (its diff
+  // pane, the nvim it handed a file to, its editor). Its gitview stays in
+  // memory: opened again on the same repo, it's as it was.
+  closeTab(tab, cx) {
+    setOpenTab(tab, null);
+    const dp = diffPane(tab);
+    if (dp) run("pane.close", { pane: dp.pane });
+    this.closeUnit([tab], cx);
   }
 
   // The diff pane's ask (gitview.ask): s/u/x on its file, or J/K. Done
@@ -267,7 +316,8 @@ export default class GitList extends View {
   //   (closeUnit), the record stays, and shown again the diff comes back;
   // - closed by cmd-e or the Files button: the diff comes back when the
   //   panel shows on Changes again;
-  // - the person left the tab: forgotten, so coming back doesn't restore;
+  // - the person left the tab: kept (the tab's gitview is as it was left),
+  //   so :q after coming back brings the diff back;
   // - another diff opened meanwhile (the tab's view moved, or a diff pane is
   //   there): forgotten;
   // - the file left the list: forgotten, nothing shown;
@@ -284,7 +334,8 @@ export default class GitList extends View {
 
   followHandoff(cx) {
     const tab = this.tab();
-    for (const t of Object.keys(handoffs())) if (t !== tab) setHandoff(t, null); // the person left that tab
+    const live = new Set(spaces().flatMap((s) => s.tabs.map((t) => t.id)));
+    for (const t of Object.keys(handoffs())) if (!live.has(t)) setHandoff(t, null); // tabs that are gone
     const rec = handoffIn(tab);
     if (!rec) return;
     // Another file shown meanwhile (not the same one written again: a :w
@@ -484,8 +535,8 @@ export default class GitList extends View {
   openOnShow(cx) {
     // A status for this place under a second old is fresh enough.
     const same = this.loadedKey === this.context().key;
-    if (!same || Date.now() - (this.statusAt ?? 0) > 1000) this.refresh(cx);
-    else this.ctx = { ...this.ctx, ...this.context() };
+    if (!same || Date.now() - (this.statusAt ?? 0) > 1000) this.refresh(cx, { why: "open" });
+    else this.ctx = this.context();
     const tab = this.tab();
     // A file handed to nvim comes back on its own (followHandoff); a record
     // that can't any more goes.
@@ -511,20 +562,40 @@ export default class GitList extends View {
   // isn't the newest is dropped.
   // `quiet`: the same repo again (a watch batch, a stamp, a poll): no
   // spinner.
-  refresh(cx, { poll = false, quiet = poll, why = "" } = {}) {
+  // `tv`: the tab's gitview to load (the shown one by default); its reply
+  // is written there (within), whichever tab shows by then.
+  refresh(cx, { poll = false, quiet = poll, why = "" } = {}, tv = this.cur) {
+    if (!tv.at) return;
+    this.within(tv, () => this.load(cx, tv, { poll, quiet, why }));
+  }
+
+  // `fn` with `tv` as the shown gitview, then the shown one again: a reply
+  // for a tab the person left fills that tab's (synchronous: nothing else
+  // runs meanwhile).
+  within(tv, fn) {
+    const was = this.cur;
+    this.cur = tv;
+    try {
+      return fn();
+    } finally {
+      this.cur = was;
+    }
+  }
+
+  load(cx, tv, { poll, quiet, why }) {
     this.ctx = this.context();
-    event("list", { refresh: why, from: this.ctx.from ?? null });
+    event("list", { refresh: why, tab: tv.at.tab });
     if (!this.ctx.cwd) {
       this.work = null;
       this.error = "No folder";
       return;
     }
-    this.loads.latest(cx, "status", async (cx, current) => {
+    this.loads.latest(cx, `status:${tv.at.tab}`, async (cx, current) => {
       const started = Date.now();
-      this.statusAt = started;
-      const ctx = this.ctx;
-      const old = this.work;
-      const base = poll && this.scope === "branch" && this.loadedKey === ctx.key ? old?.where.base : null;
+      tv.statusAt = started;
+      const ctx = tv.ctx;
+      const old = tv.work;
+      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key ? old?.where.base : null;
       const known = base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
       let status;
       try {
@@ -532,11 +603,11 @@ export default class GitList extends View {
         // so): straight to the status that works.
         const sub = this.noSubmodules.has(ctx.key) ? ["--ignore-submodules"] : [];
         // A poll of a repo it knows: its root, not looked up again (--root).
-        const root = poll && this.loadedKey === ctx.key ? old?.where.root : null;
+        const root = poll && tv.loadedKey === ctx.key ? old?.where.root : null;
         const repo = root ? ["--repo", root, "--root"] : ["--repo", ctx.cwd];
-        status = await gv(["status", ...repo, "--scope", this.scope, ...known, ...sub, ...onArgs(ctx.on)]);
+        status = await gv(["status", ...repo, "--scope", tv.scope, ...known, ...sub, ...onArgs(ctx.on)]);
       } catch (e) {
-        if (current() && ctx.key === this.ctx.key) {
+        if (current() && ctx.key === tv.ctx.key) this.within(tv, () => {
           const m = message(e);
           const noRepo = /not (inside )?a git repository/.test(m);
           // The same repo as shown: a passing failure (a remote hiccup, a
@@ -546,46 +617,53 @@ export default class GitList extends View {
             this.work = null;
             this.error = noRepo ? "Not a git repository" : m;
           }
-        }
+        });
         return;
       }
-      if (!current() || ctx.key !== this.ctx.key) return;
-      this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
-      if (status.ignore_submodules) this.noSubmodules.add(JSON.stringify([status.root, ctx.on ?? null, this.scope]));
-      // The key by repo from now on (the same list for this folder).
-      ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
-      const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
-      const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
-      if (same) old.update(status, where);
-      else {
-        this.work = new FileList(status, where);
-        this.work.rebuild(treeMode());
-        this.commitFiles = null;
-        this.setMode("files", cx);
-      }
-      this.error = null;
-      this.loadedKey = ctx.key;
-      if (!ctx.on) setIgnoredDirs(status.root, status.ignored_dirs ?? []);
-      if (!ctx.on) {
-        watch(this.watcher, status.root, cx, (cx, paths) => {
-          if (!this.place.shown()) return false; // followed once it shows
-          if (!this.ownBatch(paths)) this.refresh(cx, { quiet: true, why: `watch ${JSON.stringify(paths).slice(0, 200)}` });
-        });
-      }
-      else this.watcher.root = null; // a local repo's watch ends
-      this.followSelection();
-      // cmd-g's tab: its pane came with it, so its first file shows at once.
-      if (this.place.showsFirstFile && this.mode === "files" && !liveView(viewIn(this.tab()))) {
-        const first = this.work.shownFile();
-        if (first) this.select(first, cx, { open: false, browse: false });
-      }
-      // The pane's s/u/x: answered once the status after it is shown.
-      if (this.toAnswer && started >= this.toAnswer.after) {
-        answer(this.toAnswer.tab, this.toAnswer.seq);
-        this.toAnswer = null;
-      }
-      knowEditor(where.root, where.on, cx);
+      if (!current() || ctx.key !== tv.ctx.key) return;
+      this.within(tv, () => this.loaded(cx, tv, status, { started, old, ctx }));
     }, { quiet });
+  }
+
+  // A status for `tv` (within it): its list, its watch, the pane's file.
+  loaded(cx, tv, status, { started, old, ctx }) {
+    this.roots.set(`${ctx.on ?? ""}:${ctx.cwd}`, status.root);
+    if (status.ignore_submodules) this.noSubmodules.add(JSON.stringify([status.root, ctx.on ?? null, this.scope]));
+    // The key by repo from now on (the same list for this folder).
+    ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
+    const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
+    const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
+    if (same) old.update(status, where);
+    else {
+      this.work = new FileList(status, where);
+      this.work.rebuild(treeMode());
+      this.commitFiles = null;
+      this.setMode("files", cx);
+    }
+    this.error = null;
+    this.loadedKey = ctx.key;
+    if (!ctx.on) setIgnoredDirs(status.root, status.ignored_dirs ?? []);
+    if (!ctx.on) {
+      watch(this.watcher, status.root, cx, (cx, paths) => {
+        // Not on screen (the panel hidden, another tab's gitview shown):
+        // followed once it shows (stale(): the stamp).
+        if (!this.place.shown() || this.cur !== tv) return false;
+        if (!this.ownBatch(paths)) this.refresh(cx, { quiet: true, why: `watch ${JSON.stringify(paths).slice(0, 200)}` });
+      });
+    }
+    else this.watcher.root = null; // a local repo's watch ends
+    this.followSelection();
+    // cmd-g's tab: its pane came with it, so its first file shows at once.
+    if (this.place.showsFirstFile && this.mode === "files" && !liveView(viewIn(this.tab()))) {
+      const first = this.work.shownFile();
+      if (first) this.select(first, cx, { open: false, browse: false });
+    }
+    // The pane's s/u/x: answered once the status after it is shown.
+    if (this.toAnswer && started >= this.toAnswer.after) {
+      answer(this.toAnswer.tab, this.toAnswer.seq);
+      this.toAnswer = null;
+    }
+    knowEditor(where.root, where.on, cx);
   }
 
   // After a new status: when the file the pane shows went from where it
@@ -612,18 +690,6 @@ export default class GitList extends View {
     const next = work.shownFile();
     if (next) this.show(next);
     else this.writeView(tab, null);
-  }
-
-  // Another tab shows: the list selects the file its pane shows.
-  adoptPane() {
-    const view = liveView(viewIn(this.tab()));
-    const list = this.list();
-    if (!view || !list || view.root !== list.where.root || (view.commit ?? null) !== (list.where.commit ?? null)) return;
-    const row = list.findFile(view.path, view.section);
-    if (row) {
-      list.select(row);
-      this.reveal(list.index(row), { margin: 28 });
-    }
   }
 
   // ---- selecting ----------------------------------------------------------------
@@ -817,6 +883,7 @@ export default class GitList extends View {
     // Its own watch batch can come before the op's reply: from now on.
     this.ownOp = { at: Date.now() + 60000, paths: args.slice(args.indexOf("--") + 1) };
     this.acting = asked;
+    const tv = this.cur;
     this.loads.run(cx, args[0], async (cx) => {
       try {
         // (Another git briefly holding the index: the engine tries again.)
@@ -832,7 +899,7 @@ export default class GitList extends View {
       if (this.acting === asked) this.acting = null;
       if (asked) this.toAnswer = { ...asked, after: Date.now() };
       if (this.ownOp) this.ownOp.at = Date.now(); // (revive may have dropped it)
-      this.refresh(cx);
+      this.refresh(cx, {}, tv);
     });
   }
 
@@ -849,7 +916,8 @@ export default class GitList extends View {
   // the staged changes, or everything when nothing is staged; never while
   // files are in conflict. The button's label is the last status's guess.
   commit(cx) {
-    const text = this.commitInput.value().trim();
+    const tv = this.cur;
+    const text = tv.commitInput.value().trim();
     const work = this.work;
     if (!text || !work || this.scope !== "worktree" || this.commitRunning()) return;
     this.committing = Date.now();
@@ -858,8 +926,8 @@ export default class GitList extends View {
     this.loads.run(cx, "commit", async (cx) => {
       try {
         const r = await gv(["commit", "--repo", work.where.root, "--root", ...onArgs(work.where.on), "--", text]);
-        this.commitInput.set_value("");
-        this.focusHere(cx);
+        tv.commitInput.set_value("");
+        if (this.cur === tv) this.focusHere(cx);
         notify({ title: "Committed", body: r.summary ?? text, level: "success" });
       } catch (e) {
         // The message stays in the box either way.
@@ -870,7 +938,7 @@ export default class GitList extends View {
         this.committing = 0;
       }
       if (this.ownOp) this.ownOp.at = Date.now(); // (revive may have dropped it)
-      this.refresh(cx);
+      this.refresh(cx, {}, tv);
     });
   }
 
@@ -975,7 +1043,7 @@ export default class GitList extends View {
       body,
       spinner: this.loads.shown(),
       header: this.mode === "files" ? `${this.work?.status.scope ?? "-"} ${this.work?.files() ?? 0} files` : this.mode,
-      selected: list?.row()?.key ?? null,
+      selected: this.mode === "log" ? `commit ${this.history.selected}` : list?.row()?.key ?? null,
       width: Math.round(this.width),
       // The footer's message (what a key said), for the box's scenes.
       flash: this.flash.text ?? null,
@@ -1044,3 +1112,6 @@ export default class GitList extends View {
       .child(footer(t, { flash: this.flash.text, chips: chipsFor(this), width: this.width, onKeys: () => showKeys(this) }));
   }
 }
+
+// The per-tab fields (tabs.js PER_TAB) are the shown tab's gitview's.
+forwardTo(GitList.prototype);

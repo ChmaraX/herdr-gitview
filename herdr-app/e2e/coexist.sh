@@ -218,7 +218,7 @@ expect '[ "$(panel_state)" = "open changes" ] && has_diff $TAB && [ "$(view_of $
 [ -z "$(tab_nvim)" ] && ok "(nvim's pane stays closed)" || fail "nvim's pane came back"
 list_keys_check "the keys on the list"
 
-step "leaving the tab before :q: the diff doesn't come back"
+step "leaving the tab before :q: the tab's gitview is as it was left, so the diff comes back"
 do_ gitview-diff.key:enter
 expect '[ -n "$(tab_nvim)" ] && ! has_diff $TAB' "Enter: nvim again" 30
 NV3=$(tab_nvim)
@@ -230,11 +230,8 @@ do_ tab.select --id "$TAB"
 expect '[ "$(tab_id)" = "$TAB" ]' "back in the first tab"
 hc keys "$NV3" esc shift+z shift+q >>"$LOG" 2>&1
 expect '[ -z "$(tab_nvim)" ]' "quitting nvim closes its pane" 15
-sleep 3
-! has_diff $TAB && ok "no diff came back (the person had left the tab)" || fail "the diff came back after leaving the tab"
+expect 'has_diff $TAB' "the diff comes back (each tab keeps its gitview)" 15
 do_ tab.close --id "$OTHER" --confirmed true
-do_ gitview.click:src/main.rs
-expect 'has_diff $TAB' "a click opens the diff again"
 
 step "browsing while the file is in herdr-nvim: nvim's pane closes and the next file's diff takes its place (v1)"
 handoff() { shared "s.get('gitview.handoff',{}).get('$TAB') or ''"; }

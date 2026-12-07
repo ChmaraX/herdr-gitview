@@ -2,19 +2,14 @@
 // shown layout (no shared state of gitview's). Shared by the mods (linked;
 // install copies it).
 
-import { focused, layout, panes, spaces, terminals } from "herdr";
-import { isOwnTab, machineOf } from "./shared.js";
+import { agents, focused, layout, panes, spaces, terminals } from "herdr";
+import { liveCwd } from "./engine.js";
+import { machineOf } from "./shared.js";
 import { run } from "./telemetry.js";
 
 // The tab's diff pane, if it has one.
 export function diffPane(tab) {
   return panes().find((p) => p.tab === tab && p.mod === "gitview-diff") ?? null;
-}
-
-// The diff panes the Changes panel opened, in every tab (not the ones in
-// cmd-g's gitview tabs, which belong to their own list).
-export function panelDiffPanes() {
-  return panes().filter((p) => p.mod === "gitview-diff" && !isOwnTab(p.tab));
 }
 
 // The panes herdr-nvim shows in the tab: its nvim's (a terminal labelled
@@ -61,8 +56,9 @@ function slotPath(node, name, trail = []) {
 }
 
 // The side panel holding gitview (the layout's `changes` slot), as the tab
-// bar's Changes button sees it: {stack, slot, panel, shown}. Null when the
-// layout has no gitview block.
+// bar's Changes button sees it: {stack, slot, panel, shown, files}. `files`:
+// the stack's slot holding herdr-nvim's tree (the layout's `files`), or
+// null. Null when the layout has no gitview block.
 export function panelState() {
   const path = slotPath(layout(), "gitview");
   if (!path) return null;
@@ -71,11 +67,13 @@ export function panelState() {
   const slot = path[path.length - 1];
   const panel = at > 0 ? path[at - 1] : slot;
   const visible = path.every((n) => !n.hidden);
+  const files = stack?.children?.find((c) => c.id !== slot.id && (c.id === "files" || c.content?.mod === "herdr-nvim"));
   return {
     stack: stack?.id ?? null,
     slot: slot.id,
     panel: panel.id,
     shown: visible && (!stack || stack.active === slot.id),
+    files: files?.id ?? null,
   };
 }
 
@@ -84,27 +82,32 @@ export function onScreen(tab) {
   return Boolean(tab) && focused()?.tab === tab;
 }
 
-// The shown space's folder, as the stock Changes panel finds it: the focused
-// pane's live folder, else the space's. `on`: the machine it's on (null:
-// this one). A mod pane (gitview's own diff pane) has no folder, herdr-nvim's
-// nvim runs in its daemon's folder (not the file's repo), and a dialog over
-// the tab focuses nothing: `keep` (the place before, in the same tab) stays.
-export function location(keep) {
-  const f = focused();
-  const space = spaces().find((s) => s.active);
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  const on = f?.pane === null ? machineOf(f?.terminal) : space?.machine ?? null;
-  // A mod pane, herdr-nvim's nvim, or nothing in the tab (a dialog over
-  // it): the place stays.
-  const nvim = pane?.terminal && herdrNvimPanes(f.tab).some((p) => p.pane === pane.pane);
-  const facts = { pane: f?.pane ?? null, terminal: f?.terminal ?? null, paneCwd: pane?.cwd ?? null, focusCwd: f?.cwd ?? null, folder: space?.folder ?? null };
-  if (keep && keep.tab === f?.tab && ((pane && !pane.terminal) || nvim || (!f?.pane && !f?.terminal))) return { ...keep, from: { via: "keep", ...facts } };
-  const via = pane?.cwd ? "pane" : f?.cwd ? "focus" : space?.folder ? "space" : "none";
-  return {
-    cwd: pane?.cwd || f?.cwd || space?.folder || null,
-    on,
-    space: space?.id ?? null,
-    tab: f?.tab ?? null,
-    from: { via, ...facts },
-  };
+// Where the person is in `tab` when gitview opens there (herdr-nvim's rule,
+// its RECIPE "The tab's folder"): the focused terminal, unless it's
+// herdr-nvim's nvim; else (a mod pane: gitview's diff pane, a chat; nvim;
+// nothing) the tab's agent (a herdr-chat chat's agent too: its hidden
+// terminal); else the tab's first terminal; else the space's folder. Pure
+// over the app's lists (`facts`); {terminal: the one whose live folder it
+// is, cwd: the app's idea of that folder, on, space}.
+export function aimFrom({ tab, focused: f, panes: ps, agents: ags, space, nvims }) {
+  const of = (terminal) => ps.find((p) => p.tab === tab && p.terminal === terminal);
+  const place = (terminal, cwd) => ({ terminal, cwd: cwd || space?.folder || null, on: machineOf(terminal) ?? space?.machine ?? null, space: space?.id ?? null });
+  if (f?.tab === tab && f.terminal && !nvims.has(f.terminal)) return place(f.terminal, f.cwd ?? of(f.terminal)?.cwd);
+  const agent = ags.find((a) => a.tab === tab && !nvims.has(a.address));
+  if (agent) return place(agent.address, of(agent.address)?.cwd);
+  const first = ps.find((p) => p.tab === tab && p.terminal && !nvims.has(p.terminal));
+  if (first) return place(first.terminal, first.cwd);
+  return { terminal: null, cwd: space?.folder || null, on: space?.machine ?? null, space: space?.id ?? null };
+}
+
+// aimFrom on the app's lists now, then the terminal's live folder from
+// herdr-core: the app's `cwd` stays where a shell started when it doesn't
+// report its folder (a `cd` in zsh on macOS, sh), herdr-core's foreground
+// process has the folder it's in now.
+export async function aimAt(tab) {
+  const space = spaces().find((s) => s.tabs.some((t) => t.id === tab)) ?? null;
+  const nvims = new Set(terminals().filter((t) => t.labels?.["herdr-nvim.sidebar"]).map((t) => t.address));
+  const a = aimFrom({ tab, focused: focused(), panes: panes(), agents: agents(), space, nvims });
+  const live = a.terminal ? await liveCwd(a.terminal) : null;
+  return { ...a, cwd: live || a.cwd };
 }

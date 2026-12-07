@@ -25,9 +25,10 @@ line you're on. You never leave Herdr.
 ## Features
 
 - **Takes over the Changes panel** - the tab bar's **Changes** button (or
-  `cmd-shift-g`) shows gitview's file list for the space you're in, and a
+  `cmd-shift-g`) opens gitview in this tab, on the repo you're in, and a
   click opens the file's diff in a full-height pane right beside it. Moving
-  through the list, the diff follows.
+  through the list, the diff follows. Each tab keeps its own gitview (its
+  repo, view and selection), as herdr-nvim's Files keeps its own tree.
 - **Grouped changes** - conflicts, staged, and unstaged changes in separate
   sections, flat or as a folder tree, with `+ added −deleted` counts per file
   and in total.
@@ -94,7 +95,7 @@ window to "add the mod at github.com/ChmaraX/herdr-gitview".
 ## Quick start
 
 1. **Open it.** Press **Changes** in the tab bar, or `cmd-shift-g`. The
-   space's changed files show in the panel.
+   changed files of the repo you're in show in the panel, for this tab.
 2. **Browse.** Click a file, or `j`/`k`: its diff opens in a full-height pane
    beside the panel and follows your selection.
 3. **Edit.** `Enter` turns the diff pane into nvim at the line. `:q`, and
@@ -113,7 +114,7 @@ The footer shows the keys that work right now; `?` lists them all.
 
 | Key | Where | What |
 | --- | --- | --- |
-| `cmd-shift-g` | anywhere | Show or hide the Changes panel with gitview (Linux: `ctrl-alt-shift-g`, Windows: `alt-shift-g`) |
+| `cmd-shift-g` | anywhere | Open or close gitview in this tab's Changes panel (Linux: `ctrl-alt-shift-g`, Windows: `alt-shift-g`) |
 | `cmd-g` | anywhere | gitview in a tab of its own; again to go back (Linux: `ctrl-alt-g`, Windows: `alt-g`) |
 | `j` / `k`, arrows | list, diff | Move; in the list the diff follows |
 | `enter` | list, diff | Open the file in the editor at the line |

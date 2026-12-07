@@ -78,10 +78,21 @@ of it out and brings back the stock Changes panel.
 
 ## How it behaves
 
-- **The panel follows the shown space**: the repo of the focused terminal's
-  folder, else the space's. Focusing gitview's diff pane or herdr-nvim's
-  nvim keeps the repo. It refreshes on a folder watch; a space on another
-  machine is polled every 4s while gitview has the keys, else every 10s.
+- **One gitview per tab, one panel per window** (as herdr-nvim's Files).
+  The Changes button or cmd-shift-g opens gitview in this tab, on the repo
+  of where you are now: the focused terminal's folder (as herdr-core has it
+  now, so a `cd` counts even in a shell that doesn't report its folder),
+  else the tab's agent's, else its first terminal's, else the space's
+  folder. It stays on that repo: focus moving to a chat, a shell elsewhere,
+  nvim or a new pane doesn't change it. Each tab keeps its own view
+  (files, history, a commit, notes), selection, scroll, commit message and
+  diff pane; switching back shows them as left, with no reload. The panel
+  follows the tab you switch to: shown on gitview where it's open, hidden
+  where it isn't (herdr-nvim's Files where the tab has its nvim). Closing
+  it (hiding the panel, or Files) in a tab closes gitview there; opening it
+  again aims it at where you are then. The list refreshes on a folder
+  watch; a space on another machine is polled every 4s while gitview has
+  the keys, else every 10s.
 - **Browsing**: a click, `j`/`k` or the arrows select a file and its diff
   shows at once; the pane opens on the first file clicked and is reused.
   Between files the old diff stays (dimmed after 150ms) until the new one is
@@ -143,10 +154,10 @@ of it out and brings back the stock Changes panel.
   in the agent's input as a bracketed paste (no clipboard), or submits them
   with shift-enter; a program without bracketed paste gets nothing and the
   dialog says why.
-- **cmd-shift-g** shows the panel with the keys on the list, or hides it.
-  Hiding it (also by the Changes or Files button) closes gitview's unit in
-  the space: the diff panes, the herdr-nvim pane gitview handed a file to,
-  and an editor gitview started (a clean one quits; unsaved changes ask Save,
+- **cmd-shift-g** opens gitview in this tab with the keys on the list, or
+  closes it. Closing it (also by the Changes or Files button) closes
+  gitview's unit in this tab: its diff pane, the herdr-nvim pane gitview
+  handed a file to, and an editor gitview started (a clean one quits; unsaved changes ask Save,
   Discard or Cancel). Showing it again opens the selected file. **cmd-g**
   opens the gitview tab for the repo, jumps to it, and from inside closes it.
 - **One focus**: the list takes the keyboard through `pane.go right`, so
@@ -183,7 +194,9 @@ of it out and brings back the stock Changes panel.
   cursor (`gitview.cursor`). Other shared keys: `gitview.notes`,
   `gitview.handoff` (the file handed to herdr-nvim), `gitview.editors` (the
   editors gitview started), `gitview.discards` (pending discards by token),
-  `gitview.changed` (a repo changed). Per-tab keys drop tabs that are gone.
+  `gitview.changed` (a repo changed), `gitview.tabs` (the tabs gitview is
+  open in, and where it was aimed: the list writes it, so it outlives a
+  reload or restart). Per-tab keys drop tabs that are gone.
 - **The binary** `mods/gitview/bin/herdr-gitview`, paths in
   `mods/gitview/config.json`:
   `json status|diff|file|stage|unstage|discard|commit|log|commit-files|notes|nvim|editor|send|sidebar`
@@ -245,7 +258,8 @@ of it out and brings back the stock Changes panel.
 
 - `herdr-app check` passes for every gitview mod and `herdr-app status`
   shows no errors.
-- The Changes button shows the shown space's changes; a click opens one diff
+- The Changes button opens gitview on the repo you're in, in this tab only;
+  another tab shows its own gitview as left, or no panel; a click opens one diff
   pane beside the panel, and j/k, clicks and J/K reuse it, each move showing
   its diff.
 - `s`/`u`/`x` and the buttons change exactly what git says; discard asks
@@ -255,8 +269,8 @@ of it out and brings back the stock Changes panel.
   an agent's input without the clipboard.
 - Enter opens the editor at the line; with herdr-nvim, `:q` brings the diff
   back and moving to another file swaps nvim for its diff.
-- cmd-shift-g hides the panel with its unit and shows it with the selected
-  file; cmd-g opens, jumps to and closes the gitview tab.
+- cmd-shift-g closes this tab's gitview with its unit and opens it with
+  the selected file; cmd-g opens, jumps to and closes the gitview tab.
 - A markdown file opens in Preview; a changed image shows before and after.
 - A space on another machine lists, diffs, stages and edits there.
 - An agent's write shows in the list within 2s.

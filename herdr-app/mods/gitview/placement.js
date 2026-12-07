@@ -7,19 +7,19 @@
 // Everything that differs between the two is here, so the mods never ask
 // "am I the panel?". Shared (linked; install copies it).
 
-import { focused, panes, spaces } from "herdr";
+import { focused, panes, shared, spaces } from "herdr";
 import { run } from "./telemetry.js";
 import { isOwnTab, ownTab } from "./shared.js";
-import { diffPane, location, onScreen, panelState } from "./layout.js";
+import { diffPane, herdrNvimPanes, onScreen, panelState } from "./layout.js";
 
 // ---- the list ------------------------------------------------------------------
 
-// The panel: the shown space's repo (engine.js location), driving the
-// focused tab's diff pane, which it opens on first use (not in cmd-g's
-// tabs: their own list drives those). It owns its show/hide cycle.
+// The panel: one list for the window, a gitview per tab (main.js TabView),
+// open in the tabs `gitview.tabs` lists (PanelFollow), driving the shown
+// tab's diff pane, which it opens on first use (not in cmd-g's tabs: their
+// own list drives those).
 const PANEL = {
-  context: (keep) => location(keep),
-  tab: (ctx) => (ctx?.tab && !isOwnTab(ctx.tab) ? ctx.tab : null),
+  at: () => null, // each tab's own (gitview.tabs)
   shown: () => Boolean(panelState()?.shown),
   opensDiffPane: true,
   closesForHerdrNvim: true,
@@ -27,7 +27,7 @@ const PANEL = {
   // A layout block, not a pane: the app's focus reaches it only by pane.go.
   hasAppFocus: () => false,
   frame: (e, t, focused) => e.rounded(10).overflow_hidden().border_1().border_color(focused ? t.accent : t.border),
-  cycle: () => new PanelCycle(),
+  follow: () => new PanelFollow(),
   // The keyboard and the app's focus together, the one way the app has for
   // a layout block: `pane.go right` from the pane beside it (the tab's diff
   // pane, at its right edge; else the focused pane), as herdr-nvim hands its
@@ -52,15 +52,14 @@ const PANEL = {
 // with it); the app frames it like any pane. It takes the keyboard when it
 // starts.
 const tabList = (p) => ({
-  context: () => ({ cwd: p.cwd ?? null, on: p.on ?? null, space: p.space ?? null, tab: p.tab ?? null }),
-  tab: () => p.tab ?? null,
+  at: () => ({ tab: p.tab ?? null, cwd: p.cwd ?? null, on: p.on ?? null, space: p.space ?? null }),
   shown: () => onScreen(p.tab),
   opensDiffPane: false,
   closesForHerdrNvim: false,
   takesKeyboard: true,
   showsFirstFile: true, // its pane opens with it: the first file shows at once
   frame: (e) => e,
-  cycle: () => null,
+  follow: () => null,
   // The app's focus ring is on the list's own pane already.
   hasAppFocus: () => {
     const me = ownPane(p);
@@ -81,77 +80,129 @@ const ownPane = (p) => panes().find((x) => x.tab === p.tab && x.mod === "gitview
 // `p`: the copy's props, from its init.
 export const listPlacement = (p) => (p?.own || p?.cwd ? tabList(p) : PANEL);
 
-// The panel's show/hide edges, from the last look (`was`: {shown, space})
-// and this one (`now`: {shown, space: the active space's id or null, tabs:
-// its tab ids}). Pure; returns {was: the next look's, edge}:
-// - "shown": the panel showed (the first look counts): the list opens its
-//   file when the tab has no diff pane;
-// - {hidden: tabs, space}: the person hid it (cmd-shift-g, the Changes or
-//   Files button): the unit in the shown space's tabs closes (the diff
-//   panes, nvim, an editor);
-// - null: nothing, or hidden because the person went to another space
-//   whose panel is closed (the tab bar puts each space's panel back):
-//   nothing closes, so coming back finds the diff as it was.
-export function cycleEdge(was, now) {
-  const next = { shown: now.shown, space: now.space };
-  if (now.shown === was.shown) return { was: next, edge: null };
-  if (now.shown) return { was: next, edge: "shown" };
-  const moved = was.space !== null && now.space !== was.space;
-  return { was: next, edge: moved || !now.space ? null : { hidden: new Set(now.tabs), space: now.space } };
+// The panel follows the tab, as herdr-nvim's Files panel does: one panel
+// per window, a gitview per tab. Pure: what the last look (`prev`: {tab,
+// changes} or null, the first look) and this one ask for. `cur`: {tab,
+// changes: the panel shows gitview, open: gitview is open in the tab
+// (gitview.tabs), own: cmd-g's tab, nvim: herdr-nvim's nvim is in the tab,
+// known: gitview.tabs was ever written (null: an install from before it)}.
+// Returns {open, close: the tab, panel: "changes" | "files" | "hide"}:
+// - arriving in a tab (a tab or space switch, the first look): the panel
+//   shows gitview where it's open there, and doesn't where it isn't, unless
+//   it was hidden at the last look (shown since: the person's show)
+//   (herdr-nvim's Files instead where the tab has its nvim: herdr-nvim
+//   shows Files there from a hidden panel, and leaves a shown one alone);
+//   cmd-g's tab has a list of its own: the panel hides;
+// - on the same tab, gitview shown (the Changes button, cmd-shift-g):
+//   it opens there; gone (hidden, or Files): it closes there;
+// - the first look on gitview with no gitview.tabs at all: the panel from
+//   before it (one for the window) stays, open in that tab.
+export function panelRule(prev, cur) {
+  const away = cur.nvim ? "files" : "hide";
+  if (!prev || prev.tab !== cur.tab) {
+    if (cur.own) return cur.changes ? { panel: "hide" } : {};
+    if (cur.open) return cur.changes ? {} : { panel: "changes" };
+    if (!cur.changes) return {};
+    if (!prev && !cur.known) return { open: cur.tab };
+    // Hidden at the last look, shown now: shown just now (the Changes
+    // button right after the switch, before this look saw it), not
+    // carried over from the tab before.
+    if (prev && !prev.changes) return { open: cur.tab };
+    return { panel: away };
+  }
+  if (!prev.changes && cur.changes) return cur.own ? { panel: "hide" } : cur.open ? {} : { open: cur.tab };
+  if (prev.changes && !cur.changes && cur.open) return { close: cur.tab };
+  return {};
 }
 
-// The panel's cycle, as the TUI's toggle did (cycleEdge). The list looks
-// from a timer too: a hidden copy isn't drawn, but its timers run, so a
-// hide is seen whatever tab shows and whether or not it has a diff pane.
-// cmd-shift-g also says so itself (`hiddenBy`), before it hides the panel:
-// the list may look only after it's shown again.
-class PanelCycle {
+// How long our own panel change is assumed before the layout shows it
+// (it applies a moment later): until then a look decides nothing, so it
+// isn't read as the person's.
+const WANT_MS = 3000;
+
+// Applies panelRule to the window as it is now. The list looks from a timer
+// too: a hidden copy isn't drawn, but its timers run, so a tab switch or a
+// hide is seen whatever shows.
+class PanelFollow {
   constructor() {
-    this.shown = null; // not looked yet
-    this.space = null;
-    this.aside = false; // hidden for cmd-g's tab (stepAside)
+    this.prev = null;
+    this.want = null; // {changes, since}: our own panel change on its way
   }
 
-  // cmd-g's tab has a list of its own: while it shows, the panel steps
-  // aside (its diff panes stay), and it comes back when the person leaves
-  // that tab, if it stepped aside.
-  stepAside() {
+  facts() {
+    const tab = shownTab();
     const p = panelState();
-    if (!p) return;
-    const own = isOwnTab(focused()?.tab);
-    if (own && p.shown && !this.aside) {
-      this.aside = true;
-      this.shown = false; // not a hide: nothing closes
-      run("layout.hide", { id: p.panel });
-    } else if (!own && this.aside) {
-      this.aside = false;
-      if (p.stack) run("layout.select", { stack: p.stack, child: p.slot });
-      run("layout.show", { id: p.panel });
-    }
+    if (!tab || !p) return null;
+    const all = shared("gitview.tabs");
+    return {
+      tab,
+      changes: p.shown,
+      open: Boolean(all?.[tab]),
+      own: isOwnTab(tab),
+      nvim: herdrNvimPanes(tab).length > 0,
+      known: all !== undefined && all !== null,
+      p,
+    };
   }
 
-  // Whether stepAside has something to do.
-  asideStale() {
-    return isOwnTab(focused()?.tab) ? Boolean(panelState()?.shown) && !this.aside : this.aside;
+  // Whether look() has something to do (no side effects).
+  stale() {
+    const tab = shownTab();
+    if (!tab) return false;
+    const changes = Boolean(panelState()?.shown);
+    if (this.want && Date.now() - this.want.since <= WANT_MS) return changes === this.want.changes;
+    return !this.prev || this.prev.tab !== tab || this.prev.changes !== changes;
   }
 
-  // This look's edge (cycleEdge).
+  // This look: the panel shown or hidden as the rule says; returns {tab:
+  // the tab now shown, arrived: another than last look's, open, close}.
   look() {
-    const space = spaces().find((s) => s.active) ?? null;
-    const { was, edge } = cycleEdge(this, { shown: PANEL.shown(), space: space?.id ?? null, tabs: space?.tabs.map((t) => t.id) ?? [] });
-    Object.assign(this, was);
-    return edge;
+    const cur = this.facts();
+    if (!cur) return null;
+    // Our own change, not shown yet: nothing to decide until it is, or
+    // it's WANT_MS old (then what shows is compared with what we asked
+    // for: a difference is the person's).
+    if (this.want && cur.changes !== this.want.changes && Date.now() - this.want.since <= WANT_MS) return null;
+    this.want = null;
+    const prev = this.prev;
+    const want = panelRule(prev, cur);
+    let changes = cur.changes;
+    if (want.panel) {
+      changes = want.panel === "changes";
+      this.want = { changes, since: Date.now() };
+      showPanel(cur.p, want.panel);
+    }
+    if (want.open) changes = true;
+    if (want.close) changes = false;
+    this.prev = { tab: cur.tab, changes };
+    return { tab: cur.tab, arrived: !prev || prev.tab !== cur.tab, open: want.open ?? null, close: want.close ?? null };
   }
 
-  // cmd-shift-g hides the panel in `space`: the hide edge, unless a look
-  // saw it already (then null). The next look that finds it shown is a
-  // "shown" edge.
-  hiddenBy(spaceId) {
-    if (this.shown !== true) return null;
-    this.shown = false;
-    const space = spaces().find((s) => s.id === spaceId);
-    return space ? { hidden: new Set(space.tabs.map((t) => t.id)), space: space.id } : null;
+  // cmd-shift-g hides the panel in `tab` (it says so before the hide, as
+  // the list may look only after it's shown again): the tab to close, if
+  // the look hadn't seen it.
+  hiddenIn(tab) {
+    if (this.prev?.tab !== tab || !this.prev.changes) return null;
+    this.prev = { tab, changes: false };
+    return tab;
   }
+}
+
+// The tab on screen, as the tab bar has it (the active space's active tab):
+// on a space switch the tab bar puts that space's panel back from the same
+// list, so the tab is never seen after the panel it brings (focused() can
+// name the new tab a moment later, and the bar's change would read as the
+// person's hide in the tab left).
+function shownTab() {
+  const space = spaces().find((s) => s.active);
+  return space?.tabs.find((t) => t.active)?.id ?? null;
+}
+
+// The panel to gitview, to herdr-nvim's Files, or hidden.
+function showPanel(p, what) {
+  if (what === "hide" || (what === "files" && !p.files)) return run("layout.hide", { id: p.panel });
+  if (p.stack) run("layout.select", { stack: p.stack, child: what === "files" ? p.files : p.slot });
+  run("layout.show", { id: p.panel });
 }
 
 // ---- the diff pane ---------------------------------------------------------------
