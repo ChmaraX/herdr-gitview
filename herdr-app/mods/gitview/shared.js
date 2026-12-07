@@ -57,6 +57,11 @@
 //   switch; off by default; vim.js).
 // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
 //   numbers with vim on (`:set nornu`); relative otherwise.
+// - "gitview.tabs": {<tab>: {cwd, on, space}}: the tabs where the Changes
+//   panel's gitview is open, and where it was aimed when it opened (`cwd`
+//   on machine `on`, null: this one). Written only by the panel's list
+//   (placement.js panelRule): the tab's gitview stays on that repo until it
+//   closes there.
 // - "gitview.own": {<space>: <tab>}: the space's gitview tab (cmd-g).
 // - "gitview.origins": {<space>: <tab>}: where cmd-g was pressed (it goes
 //   back there).
@@ -284,6 +289,23 @@ export function updateNote(key, id, text) {
 
 export function removeNotes(key, ids) {
   setNotes(key, notesOf(key).filter((n) => !ids.includes(n.id)));
+}
+
+// ---- the panel's tabs ---------------------------------------------------------
+
+// Where the panel's gitview is open, by tab (null: never written, an
+// install from before it).
+export function openTabs() {
+  return shared("gitview.tabs") ?? null;
+}
+
+// `at` null: closed in that tab.
+export function setOpenTab(tab, at) {
+  const all = onlyLive(openTabs(), liveTabs());
+  if (at) all[tab] = { cwd: at.cwd ?? null, on: at.on ?? null, space: at.space ?? null };
+  else delete all[tab];
+  setShared("gitview.tabs", all);
+  tracer().line("state", { tabs: Object.keys(all), [at ? "opened" : "closed"]: tab });
 }
 
 // ---- cmd-g's tabs -----------------------------------------------------------

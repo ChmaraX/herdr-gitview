@@ -46,11 +46,13 @@ export function runCommand(view, command, cx) {
   // cmd-shift-g showed the panel: the keyboard and the app's focus (its
   // file opens as the panel shows: placement.js, also after a hide this
   // list never saw).
-  // cmd-shift-g hides the panel in that space (placement.js hiddenBy).
+  // cmd-shift-g hides the panel in that tab: gitview closes there
+  // (placement.js hiddenIn), also when the list looks only after a show.
   else if (what === "hidden") {
-    if (view.cycle) view.onEdge(view.cycle.hiddenBy(arg), cx);
+    const tab = view.follow?.hiddenIn(arg);
+    if (tab) view.closeTab(tab, cx);
   } else if (command === "focus:panel") {
-    if (view.cycle) view.focusList(cx);
+    if (view.follow) view.focusList(cx);
   } else if (what === "discard") view.discardConfirmed(command, cx);
   else if (what === "key") view.key(keyEvent(arg), cx);
   else if (what === "file") view.selectPath(arg, cx);

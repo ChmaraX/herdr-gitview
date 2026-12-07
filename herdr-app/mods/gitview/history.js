@@ -78,15 +78,20 @@ export function logMove(v, delta) {
 export function openCommit(v, c, cx, target = null) {
   const where = v.work?.where;
   if (!c || !where) return;
+  const tv = v.cur; // the tab's gitview it's for (tabs.js)
   v.loads.run(cx, "commit-files", async (cx) => {
     const r = await gv(["commit-files", "--repo", where.root, "--root", "--sha", c.sha, ...onArgs(where.on)]);
-    const list = new FileList({ sections: [{ id: "commit", title: "", cached: false, files: r.files ?? [] }] },
-      { ...where, base: null, commit: c.sha, short: c.short, subject: c.subject });
-    list.rebuild(treeMode());
-    const row = target ? list.findFile(target.path) : null;
-    if (target && !row) return v.flash.set(`${target.path} is not in commit ${c.short}`);
-    v.setMode("commit", cx, { list, row, line: target?.line ?? null });
+    v.within(tv, () => showCommit(v, c, r, where, target, cx));
   });
+}
+
+function showCommit(v, c, r, where, target, cx) {
+  const list = new FileList({ sections: [{ id: "commit", title: "", cached: false, files: r.files ?? [] }] },
+    { ...where, base: null, commit: c.sha, short: c.short, subject: c.subject });
+  list.rebuild(treeMode());
+  const row = target ? list.findFile(target.path) : null;
+  if (target && !row) return v.flash.set(`${target.path} is not in commit ${c.short}`);
+  v.setMode("commit", cx, { list, row, line: target?.line ?? null });
 }
 
 // ctx: {t, selected (index), focused, onClick(i, cx)}

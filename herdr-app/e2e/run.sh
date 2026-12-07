@@ -587,12 +587,13 @@ changes_button
 expect 'has_diff $TAB' "shown again in tab 1, with its diff pane"
 TAB2=$("$APP" do tab.new --space "$SPACE" --folder "$S" | tab_of)
 expect '[ "$(tab_id)" = "$TAB2" ] && ! mod_panes | grep -q "^$TAB2 "' "a second tab, without a diff pane"
-do_ layout.hide --id panel
-expect '! space_diff' "the Changes button hides the panel from there: tab 1's diff pane closes too"
+expect '[ "$(panel_state)" = "hidden changes" ] && has_diff $TAB' "gitview isn't open in it: the panel hides there; tab 1's diff pane stays"
 changes_button
-expect 'has_diff $TAB2 && [ -n "$(view_of $TAB2 path)" ]' "and shows it again: its file opens in a diff pane in this tab"
+expect 'has_diff $TAB2 && [ -n "$(view_of $TAB2 path)" ]' "the Changes button opens gitview there: its file opens in a diff pane in this tab"
+do_ layout.hide --id panel
+expect '! has_diff $TAB2 && has_diff $TAB' "hiding it closes this tab's diff pane only"
 do_ tab.close --id "$TAB2" --confirmed true
-expect '[ "$(tab_id)" = "$TAB" ]' "back in tab 1"
+expect '[ "$(tab_id)" = "$TAB" ] && [ "$(panel_state)" = "open changes" ] && has_diff $TAB' "back in tab 1: its gitview, as it was"
 press 5:cmd cmd-g gitview-tab '[ "$(tab_active)" = gitview ]' "opens the gitview tab"
 OWN=$(tab_id)
 expect 'has_diff $OWN && mod_panes | grep -q "^$OWN .* gitview$"' "diff pane and list pane"

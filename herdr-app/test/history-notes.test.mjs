@@ -123,6 +123,7 @@ test("a historical note opens its saved commit, not the working file", async () 
     },
     // As Loads.run: starts the work, returns nothing.
     loads: { run: (_cx, _what, work) => { loading = work(cx); } },
+    within: (_tv, fn) => fn(), // the one tab's gitview (tabs.js)
     scroll: { top: 100 },
     flash: { set(message) { assert.fail(message); } },
     setMode(mode, cx, how) {

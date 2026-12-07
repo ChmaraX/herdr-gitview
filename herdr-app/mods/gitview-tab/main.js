@@ -8,7 +8,7 @@ import { View, div } from "gpui-kit";
 import { focused, notify, spaces } from "herdr";
 import { run } from "./telemetry.js";
 import { appCli, gv } from "./engine.js"; // links to ../gitview (install copies them)
-import { location } from "./layout.js";
+import { aimAt } from "./layout.js";
 import { oneShot } from "./modkit.js";
 import { origins, ownTab, setOrigin, setOwnTab } from "./shared.js";
 import { closeEditorOf, setEditor } from "./editors.js";
@@ -38,7 +38,7 @@ export default class GitviewTab extends View {
       }
       setOrigin(space.id, f.tab);
       if (own) return run("tab.select", { id: own });
-      const { cwd, on } = location();
+      const { cwd, on } = await aimAt(f.tab);
       const before = new Set(space.tabs.map((t) => t.id));
       run("tab.new", { name: "gitview", space: space.id, mod: "gitview-diff", props: { space: space.id, own: true } });
       // The new tab shows up in spaces() a moment later; in a window that

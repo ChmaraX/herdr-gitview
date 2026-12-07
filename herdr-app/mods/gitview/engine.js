@@ -1,5 +1,5 @@
 // gitview's git engine, the herdr-gitview binary (`herdr-gitview json <op>`),
-// and where the panel looks: the shown space's repo, on its machine.
+// and herdr-core's facts the mods ask for (labels, live folders).
 // Shared by the gitview mods (the other folders link to this file; install
 // copies it).
 
@@ -68,6 +68,19 @@ export async function labelled(label) {
     return (JSON.parse(r.stdout).terminals ?? []).filter((t) => t.state === "live").map((t) => t.address);
   } catch {
     return [];
+  }
+}
+
+// The folder a terminal's program is in now (herdr-core's foreground
+// process, `hc get`), else where it started; null when it can't be asked.
+export async function liveCwd(address) {
+  try {
+    const cfg = await loadConfig();
+    const r = await exec(cfg.hc || "hc", ["get", address, "--json"]);
+    const t = JSON.parse(r.stdout);
+    return t.foreground?.cwd || t.cwd || null;
+  } catch {
+    return null;
   }
 }
 
