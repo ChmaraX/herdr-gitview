@@ -70,7 +70,6 @@ export default class GitList extends View {
     this.noteSel = 0;
     this.seen = { asks: {} };
     this.roots = new Map(); // "<machine>:<folder>" → its repo's root
-    this.notRepos = new Set(); // "<machine>:<folder>": the engine said it's in no repo
     this.tops = {}; // each view's scroll (setMode)
     this.noSubmodules = new Set(); // repos (keys) whose status needs --ignore-submodules
     this.flash = new Flash(cx);
@@ -168,20 +167,10 @@ export default class GitList extends View {
   // Keyed by the repo, not the folder: two terminals in one repo's
   // folders (or /tmp and /private/tmp) are the same list. A folder not seen
   // yet keys by itself until its status says which repo it's in.
-  // In the tab whose repo it shows, a folder in no repo doesn't replace
-  // that repo: herdr-nvim's pane, before the app lists it, has the folder
-  // its terminal started in (the space's, `~`), and a shell beside the
-  // agent can be anywhere. Another repo, tab or space decides afresh.
   context() {
     const loc = this.place.context(this.ctx);
-    if (this.keepsRepo(this.ctx, loc)) return this.ctx;
     const repo = this.roots.get(`${loc.on ?? ""}:${loc.cwd}`) ?? loc.cwd;
     return { ...loc, key: JSON.stringify([repo, loc.on, this.scope]) };
-  }
-
-  // `shown`: the place whose repo the list shows; `loc`: where focus is.
-  keepsRepo(shown, loc) {
-    return Boolean(shown && this.work && this.loadedKey === shown.key && shown.tab === loc.tab && this.notRepos.has(`${loc.on ?? ""}:${loc.cwd}`));
   }
 
   // Whether something notice() acts on changed (render and the timer ask;
@@ -523,7 +512,6 @@ export default class GitList extends View {
   // `quiet`: the same repo again (a watch batch, a stamp, a poll): no
   // spinner.
   refresh(cx, { poll = false, quiet = poll, why = "" } = {}) {
-    const was = this.ctx;
     this.ctx = this.context();
     event("list", { refresh: why, from: this.ctx.from ?? null });
     if (!this.ctx.cwd) {
@@ -551,14 +539,6 @@ export default class GitList extends View {
         if (current() && ctx.key === this.ctx.key) {
           const m = message(e);
           const noRepo = /not (inside )?a git repository/.test(m);
-          if (noRepo) this.notRepos.add(`${ctx.on ?? ""}:${ctx.cwd}`);
-          // A folder in no repo, in the tab whose repo is shown: that repo
-          // stays (context()).
-          if (noRepo && this.keepsRepo(was, ctx)) {
-            this.ctx = was;
-            event("list", { kept: was.key, over: ctx.cwd });
-            return;
-          }
           // The same repo as shown: a passing failure (a remote hiccup, a
           // timeout) keeps the list and says so in the footer.
           if (this.work && this.loadedKey === ctx.key && !noRepo) this.flash.set(m);
