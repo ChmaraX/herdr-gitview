@@ -65,7 +65,7 @@ export async function sendNotes(key, space) {
   // it isn't the file on disk. Our id doesn't.
   const plain = notes.map(({ id, ...note }) => ({ ...note, cached: Boolean(note.cached) }));
   const { message } = await gv(["notes", "--", JSON.stringify(plain)]);
-  const height = Math.min(420, 140 + 32 * Math.max(1, agents().length));
+  const height = Math.min(420, 140 + 32 * Math.max(1, agents().filter((a) => a.space === space).length));
   openOverlay({ mod: "gitview-agents", kind: "dialog", modal: true, width: 460, height, props: { message, count: notes.length, space, key, ids: notes.map((n) => n.id) } });
   return true;
 }

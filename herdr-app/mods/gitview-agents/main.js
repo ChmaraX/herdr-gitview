@@ -1,5 +1,5 @@
 // gitview's "send notes to an agent" dialog. Props: { message, count, space,
-// key, ids }. Lists the agents, this space's first; enter places the notes in
+// key, ids }. Lists this space's agents, as the TUI lists its workspace's; enter places the notes in
 // the chosen agent's input (you press enter there; no clipboard), shift+enter
 // sends them right away. The notes that went out leave the shared notes
 // (`key`: the repo's notes, `ids`: the ones sent).
@@ -39,8 +39,7 @@ export default class SendNotes extends View {
 
   list() {
     const space = this.given?.space;
-    const all = agents();
-    return [...all.filter((a) => a.space === space), ...all.filter((a) => a.space !== space)];
+    return agents().filter((a) => a.space === space);
   }
 
   choose(agent, submit, cx) {
@@ -86,7 +85,7 @@ export default class SendNotes extends View {
           .min_h(0)
           .gap(2)
           .overflow_y_scrollbar()
-          .when(!shown.length, (e) => e.child(div().text_color(t.dim).child("No agents running. Start one, then send again.")))
+          .when(!shown.length, (e) => e.child(div().text_color(t.dim).child("No agents in this space. Start one here, then send again.")))
           .children(
             shown.map((a, i) =>
               h_flex()
