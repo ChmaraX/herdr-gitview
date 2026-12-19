@@ -162,7 +162,7 @@ export function widestColumns(rows) {
 }
 
 // ctx: {t, cursor, relative (relative numbers), selection: [a, b] | null, focused, composer (TextareaState),
-// pending (the note being written), offsetX (sideways offset px),
+// pending (the note being written), columnWidth (px), offsetX (sideways offset px),
 // onDown(index, event, cx), onMove(index, cx), onDeleteNote(note, cx)}
 export function renderRow(item, ctx) {
   const { t } = ctx;
@@ -212,7 +212,10 @@ export function renderRow(item, ctx) {
             // translucent tint (darker boxes behind the text).
             const own = Boolean(bg) && !selected && bg !== row.bg;
             const behind = [selected ? t.selection : row.bg && color(row.bg, t), cursor, own && color(bg, t)].filter(Boolean);
-            const span = div().flex_none().child(text.replace(/ /g, "\u00a0"));
+            // Keep fractional column widths through layout. Measuring each
+            // syntax span separately rounds it up and shifts later columns.
+            const span = div().flex_none().w(displayColumns(text) * ctx.columnWidth)
+              .whitespace_nowrap().child(text.replace(/ /g, "\u00a0"));
             return span.when(Boolean(fg), (e) => e.text_color(readable(color(fg, t), behind, t))).when(own, (e) => e.bg(color(bg, t)));
           }),
         ),

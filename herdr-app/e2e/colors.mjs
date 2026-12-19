@@ -43,7 +43,7 @@ const [diffview, diffFile, themeFile] = process.argv.slice(2);
 const { renderRow } = await import(pathToFileURL(diffview).href);
 const diff = JSON.parse(readFileSync(diffFile, "utf8"));
 const t = JSON.parse(readFileSync(themeFile, "utf8"));
-const ctx = { t, cursor: -1, selection: null, focused: false, onDown() {}, onMove() {} };
+const ctx = { t, cursor: -1, selection: null, focused: false, columnWidth: 7.2, onDown() {}, onMove() {} };
 diff.rows.forEach((row, index) => {
   if (row.k !== "add") return;
   const drawn = renderRow({ row, index }, ctx);
