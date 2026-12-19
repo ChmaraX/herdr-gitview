@@ -162,7 +162,7 @@ export function widestColumns(rows) {
 }
 
 // ctx: {t, cursor, relative (relative numbers), selection: [a, b] | null, focused, composer (TextareaState),
-// pending (the note being written), offsetX (sideways offset px),
+// pending (the note being written), columnWidth (px), offsetX (sideways offset px),
 // onDown(index, event, cx), onMove(index, cx), onDeleteNote(note, cx)}
 export function renderRow(item, ctx) {
   const { t } = ctx;
@@ -173,6 +173,7 @@ export function renderRow(item, ctx) {
   const selected = ctx.selection && index >= ctx.selection[0] && index <= ctx.selection[1];
   const cursor = index === ctx.cursor ? cursorTint(t, ctx.focused) : null;
   const offset = ctx.offsetX ?? 0;
+  let column = 0;
   return h_flex()
     .id(`d${index}`)
     .relative()
@@ -204,6 +205,7 @@ export function renderRow(item, ctx) {
         .top_0()
         .bottom_0()
         .left(-offset)
+        .right_0()
         .items_center()
         .children(
           row.s.map(([text, fg, bg]) => {
@@ -212,7 +214,12 @@ export function renderRow(item, ctx) {
             // translucent tint (darker boxes behind the text).
             const own = Boolean(bg) && !selected && bg !== row.bg;
             const behind = [selected ? t.selection : row.bg && color(row.bg, t), cursor, own && color(bg, t)].filter(Boolean);
-            const span = div().flex_none().child(text.replace(/ /g, "\u00a0"));
+            // Position each span from the row origin. At fractional column
+            // widths, rounding each span separately shifts later columns.
+            const start = column;
+            column += displayColumns(text);
+            const span = div().absolute().left(start * ctx.columnWidth).w((column - start) * ctx.columnWidth)
+              .whitespace_nowrap().child(text.replace(/ /g, "\u00a0"));
             return span.when(Boolean(fg), (e) => e.text_color(readable(color(fg, t), behind, t))).when(own, (e) => e.bg(color(bg, t)));
           }),
         ),
