@@ -16,7 +16,7 @@
 // Rows are the pane's rows (a removed line is a row, a fold is a row): the
 // relative numbers in the gutter are what j/k counts.
 
-import { ROW } from "./diffview.js";
+import { ROW, holds } from "./diffview.js";
 import { relativeOn, setRelative } from "./shared.js";
 
 // The keys card's table for the bundle (keymap.js entries; Vim.key handles
@@ -157,8 +157,8 @@ export class Vim {
     this.count = "";
     const rows = v.diff.rows;
     switch (ch) {
-      case "j": case "down": return v.line(count ?? 1), true;
-      case "k": case "up": return v.line(-(count ?? 1)), true;
+      case "j": case "down": return v.step(count ?? 1), true;
+      case "k": case "up": return v.step(-(count ?? 1)), true;
       case "G": return count ? this.goLine(v, count) : v.line(Infinity), true;
       case "0": return (v.scroll.left = 0), true;
       case "$": return (v.scroll.left = v.scroll.range()), v.scroll.clampX(), true;
@@ -243,9 +243,9 @@ export class Vim {
   // ctrl-d / ctrl-u: the cursor and the view half a page.
   half(v, dir) {
     const rows = Math.max(1, Math.floor(v.page() / 2));
-    const before = v.cursor;
-    v.line(dir * rows);
-    v.scroll.top += (v.cursor - before) * ROW;
+    const before = v.lineNo(v.cursor);
+    v.step(dir * rows);
+    v.scroll.top += (v.lineNo(v.cursor) - before) * ROW;
     v.scroll.clamp();
   }
 
@@ -253,7 +253,7 @@ export class Vim {
   // at the bottom.
   place(v, where) {
     const s = v.scroll;
-    const at = v.display.findIndex((d) => d.index === v.cursor);
+    const at = v.display.findIndex((d) => holds(d, v.cursor));
     if (at < 0 || !s.offsets[at + 1]) return;
     const a = s.offsets[at], b = s.offsets[at + 1];
     s.top = where === "t" ? a : where === "b" ? b - s.height : a - (s.height - (b - a)) / 2;

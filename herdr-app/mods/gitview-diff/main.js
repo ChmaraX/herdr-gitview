@@ -10,7 +10,8 @@
 // saves, esc cancels); on a note's lines e rewrites it and d deletes it;
 // enter opens nvim at the cursor (on a fold: unfolds); s/u/x stage,
 // unstage, discard the file; J/K next/previous file of the list; m Diff or
-// Preview (markdown, images, SVGs: preview.js); p sends the notes; esc
+// Preview (markdown, images, SVGs: preview.js); t unified or side by side;
+// p sends the notes; esc
 // clears. V (or the footer's switch) adds vim motions, off by default
 // (vim.js: counts, gg, :<line>, ]c, ctrl-d/u, zz, 0/$, y, /search, relative
 // numbers). Commands: `gitview-diff.key:<key>`, `gitview-diff.note:<text>`,
@@ -23,7 +24,7 @@ import { Tracer, run } from "./telemetry.js";
 import { gv, message } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, relativeOn, removeNotes, setCursor, setPreviewOff, setVim, updateNote, viewIn, vimOn } from "./shared.js";
+import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesForView, previewOff, relativeOn, removeNotes, setCursor, setPreviewOff, setSplit, setVim, splitOn, updateNote, viewIn, vimOn } from "./shared.js";
 import { diffPane } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, keyEvent, keyName, takeKeyboard } from "./modkit.js";
 import { panePlacement } from "./placement.js";
@@ -52,14 +53,15 @@ const diffShown = (v) => !v.inPreview();
 // The pane's keys (keymap.js): the handling, the footer's keycaps and the
 // keys card.
 const KEYS = [
-  { caps: ["j", "k"], label: "move", on: { j: inDiff((v) => v.line(1)), down: inDiff((v) => v.line(1)), k: inDiff((v) => v.line(-1)), up: inDiff((v) => v.line(-1)) } },
-  { caps: ["pageup", "pagedown"], label: "a page", on: { pagedown: inDiff((v) => v.line(v.page())), space: inDiff((v) => v.line(v.page())), pageup: inDiff((v) => v.line(-v.page())) } },
+  { caps: ["j", "k"], label: "move", on: { j: inDiff((v) => v.step(1)), down: inDiff((v) => v.step(1)), k: inDiff((v) => v.step(-1)), up: inDiff((v) => v.step(-1)) } },
+  { caps: ["pageup", "pagedown"], label: "a page", on: { pagedown: inDiff((v) => v.step(v.page())), space: inDiff((v) => v.step(v.page())), pageup: inDiff((v) => v.step(-v.page())) } },
   // With vim on, g waits for gg: the card lists VIM_KEYS' gg / G instead.
   { caps: ["g", "G"], label: "top / bottom", when: () => !vimOn(), on: { g: inDiff((v) => v.line(-Infinity)), home: inDiff((v) => v.line(-Infinity)), G: inDiff((v) => v.line(Infinity)), end: inDiff((v) => v.line(Infinity)) } },
   { caps: ["h", "l"], label: "scroll sideways", on: { h: inDiff((v) => v.sideways(-1)), left: inDiff((v) => v.sideways(-1)), l: inDiff((v) => v.sideways(1)), right: inDiff((v) => v.sideways(1)) } },
   { caps: ["s"], label: "stage", rank: 1, on: { s: (v, cx) => v.act("stage", cx) } },
   { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
   { caps: ["m"], label: "diff / preview", rank: 4, when: (v) => Boolean(previewKind(v.view)), on: { m: (v, cx) => v.togglePreview(cx) } },
+  { caps: ["t"], label: () => (splitOn() ? "unified" : "side by side"), rank: 4.2, when: diffShown, on: { t: inDiff((v) => v.toggleSplit()) } },
   { caps: ["v"], label: "select", rank: 5, when: diffShown, on: { v: inDiff((v) => { v.anchor = v.anchor === null ? v.cursor : null; }) } },
   { caps: ["a"], label: "note", rank: 6, when: diffShown, on: { a: inDiff((v) => v.annotate()) } },
   { caps: ["enter"], label: (v) => editorLabel(v.view?.root, v.view?.on), rank: 3, on: { enter: (v, cx) => v.enterKey(cx) } },
@@ -95,6 +97,7 @@ export default class GitDiff extends View {
     this.diff = EMPTY;
     this.cursor = 0;
     this.anchor = null;
+    this.side = "right"; // side by side: the half the cursor keeps to
     this.vim = new Vim();
     this.vimWas = vimOn(); // the switch as the last key saw it (a flip elsewhere drops what's pending)
     this.dragging = false;
@@ -336,7 +339,7 @@ export default class GitDiff extends View {
 
   // How far row i is below the top of the view (px), null when not drawn.
   rowOffset(i) {
-    const at = this.display?.findIndex((d) => d.index === i) ?? -1;
+    const at = this.display?.findIndex((d) => diffs.holds(d, i)) ?? -1;
     return at >= 0 && this.scroll.offsets[at] !== undefined ? this.scroll.offsets[at] - this.scroll.top : null;
   }
 
@@ -378,6 +381,34 @@ export default class GitDiff extends View {
     this.publishCursor();
   }
 
+  // Side by side: the rows as lines of two sides (null: unified).
+  pairs() {
+    if (!splitOn()) return null;
+    if (this.paired?.rows !== this.diff.rows) this.paired = { rows: this.diff.rows, ...diffs.pairRows(this.diff.rows) };
+    return this.paired;
+  }
+
+  // The line row i is drawn on.
+  lineNo(i) {
+    return this.pairs()?.lineOf[i] ?? i;
+  }
+
+  // j/k and pages: by drawn line; side by side the cursor keeps to its half
+  // where the line has it.
+  step(delta) {
+    const lines = this.pairs()?.lines;
+    if (!lines?.length) return this.line(delta);
+    const { left, right } = lines[Math.min(lines.length - 1, Math.max(0, this.lineNo(this.cursor) + delta))];
+    this.line((this.side === "left" ? left ?? right : right ?? left) - this.cursor);
+  }
+
+  // t, or the header's Unified | Split: the cursor's line stays where it is.
+  toggleSplit(on = !splitOn()) {
+    const offset = this.rowOffset(this.cursor);
+    setSplit(on);
+    if (offset !== null) this.pendingAnchor = { row: this.cursor, offset };
+  }
+
   // h/l and ←/→: scroll the rows sideways by 4 columns a press (the cursor
   // stays on its line; only the view moves). on_key_down redraws after a
   // handled key, so this one doesn't notify.
@@ -395,7 +426,13 @@ export default class GitDiff extends View {
   // The sideways content width, from the data: the widest row's display
   // columns plus room, at one column's width. Redraws when it changed.
   sizeContent(cx) {
-    if (this.scroll.setContent((this.maxCols + PAD_COLS) * this.col)) cx?.notify();
+    if (this.scroll.setContent(this.contentWidth())) cx?.notify();
+  }
+
+  // Side by side a line has half the width: the other half on top, so its
+  // end still scrolls into view.
+  contentWidth() {
+    return (this.maxCols + PAD_COLS) * this.col + (splitOn() ? this.scroll.vw / 2 : 0);
   }
 
   // One column's measured width (px), from the probe: on a font, size or
@@ -628,7 +665,8 @@ export default class GitDiff extends View {
 
   // ---- mouse ----------------------------------------------------------------
 
-  down(index, e, cx) {
+  down(index, e, cx, side = null) {
+    if (side) this.side = side;
     this.focusHere(cx);
     this.vim.reset();
     this.flash.clear();
@@ -720,21 +758,21 @@ export default class GitDiff extends View {
     const notes = key && of ? notesForView(key, of).filter((n) => n.id !== this.pendingNote?.edit) : [];
     // The display rows and their heights only when what they're made of
     // changed (a render comes on every wheel tick and any shared write).
-    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text}`).join(), this.pendingNote ? this.pendingNote.after : -1];
+    const dispKey = [this.diff, notes.map((n) => `${n.id}:${n.text}`).join(), this.pendingNote ? this.pendingNote.after : -1, this.pairs(), splitOn() ? this.scroll.vw : 0];
     if (!this.dispKey || dispKey.some((k, i) => k !== this.dispKey[i])) {
-      this.display = diffs.displayRows(this.diff, notes, dispKey[2]);
+      this.display = diffs.displayRows(this.diff, notes, dispKey[2], dispKey[3]);
       this.scroll.measure(this.display.map(diffs.rowSize));
       // The sideways range from the data: recomputed each time the diff
       // changes, so it shrinks after a reload or a smaller font too.
       this.maxCols = diffs.widestColumns(this.diff.rows);
-      this.scroll.setContent((this.maxCols + PAD_COLS) * this.col);
+      this.scroll.setContent(this.contentWidth());
       this.dispKey = dispKey;
     }
     if (this.pendingAnchor) {
       // The kept line back where it was on screen.
       const a = this.pendingAnchor;
       this.pendingAnchor = null;
-      const at = this.display.findIndex((d) => d.index === a.row);
+      const at = this.display.findIndex((d) => diffs.holds(d, a.row));
       if (at >= 0) {
         this.scroll.top = this.scroll.offsets[at] - a.offset;
         this.scroll.clamp();
@@ -744,12 +782,13 @@ export default class GitDiff extends View {
       // Rows and their display places now agree: scroll to the one asked for.
       const r = this.pendingReveal;
       this.pendingReveal = null;
-      const at = Math.max(0, this.display.findIndex((d) => d.index === r.row)) + (r.after ? 1 : 0);
+      const at = Math.max(0, this.display.findIndex((d) => diffs.holds(d, r.row))) + (r.after ? 1 : 0);
       this.scroll.reveal(at, r);
     }
     const ctx = {
       t,
       cursor: this.cursor,
+      cursorLine: this.lineNo(this.cursor),
       relative: relativeOn(),
       selection: this.selection(),
       focused,
@@ -759,7 +798,7 @@ export default class GitDiff extends View {
       // Sideways scrolling: how far the text is pushed left (the tint,
       // selection and cursor bar stay in the visible width).
       offsetX: this.scroll.left,
-      onDown: (i, e, cx) => this.down(i, e, cx),
+      onDown: (i, e, cx, side) => this.down(i, e, cx, side),
       onMove: (i, cx) => this.over(i, cx),
       onDeleteNote: (n, cx) => { removeNotes(key, [n.id]); cx.notify(); },
     };
@@ -817,6 +856,7 @@ export default class GitDiff extends View {
       .child(diffHeader(t, this.view, {
         loading: this.loads.shown(),
         onClose: this.place.closeButton ? () => this.closePane() : null,
+        split: preview ? null : { on: splitOn(), compact: this.width < 640, onPick: (on, cx) => { this.toggleSplit(on); cx.notify(); } },
         rich: rich ? { preview, compact: this.width < 420, onPick: (on, cx) => { this.togglePreview(cx, on); cx.notify(); } } : null,
       }))
       .child(body)
