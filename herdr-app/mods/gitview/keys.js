@@ -19,6 +19,8 @@ const tables = (view) => [MODES[view.mode].keys, EVERYWHERE];
 
 // Returns false for keys it leaves to the app.
 export function handleKey(view, e, cx) {
+  const taken = MODES[view.mode].capture?.(view, e, cx) ?? null;
+  if (taken !== null) return taken;
   const k = keyName(e);
   const act = k && actionFor(tables(view), k);
   if (!act) return false;

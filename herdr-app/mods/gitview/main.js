@@ -678,9 +678,11 @@ export default class GitList extends View {
     if (!tab || !work || !MODES[this.mode].actsOnWork) return;
     const view = liveView(viewIn(tab));
     if (!view || view.commit || view.root !== work.where.root || view.on !== work.where.on) return;
-    const there = work.findFile(view.path, view.section);
+    // One the search leaves out still shows: it's followed, not selected.
+    const listed = work.findFile(view.path, view.section);
+    const there = listed ?? (work.query ? work.hiddenFile(view.path, view.section) : null);
     if (there) {
-      if (!work.row()) work.select(there);
+      if (listed && !work.row()) work.select(there);
       // Its rev moved (an agent wrote to it, it was staged in part): the
       // pane reloads it, and its header follows the counts.
       const now = work.viewFor(there);
@@ -980,6 +982,12 @@ export default class GitList extends View {
     else if (!sameFile(view, this.work.viewFor(row))) this.select(row, cx, { open: false, browse: false });
   }
 
+  // The listed row of the file the diff pane shows, or null.
+  shownRow() {
+    const view = liveView(viewIn(this.tab()));
+    return view && !view.commit ? this.work?.findFile(view.path, view.section) ?? null : null;
+  }
+
   // ---- notes ----------------------------------------------------------------
 
   notesKey() {
@@ -1096,12 +1104,13 @@ export default class GitList extends View {
       })
       .on_key_down((e, cx) => {
         const mark = this.flash.mark();
+        const searching = MODES[this.mode].searched?.(this)?.typing; // its text stays out of the trace
         if (this.typing) {
           if (e.key !== "escape") return;
           this.arrival = null; // a focusInput still checking: done
           this.handle.focus(); // esc leaves the commit message
         } else if (!this.key(e, cx)) return;
-        this.tr.line("input", { key: e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
+        this.tr.line("input", { key: searching ? "…" : e.key, mode: this.mode, scope: this.scope, row: this.list()?.row()?.key ?? null });
         this.flash.clearOlder(mark);
         cx.stop_propagation();
         cx.notify();

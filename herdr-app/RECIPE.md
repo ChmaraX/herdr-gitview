@@ -102,8 +102,14 @@ of it out and brings back the stock Changes panel.
   folds it); `h`/`←` and `→` fold and unfold; `t` flat or tree; `w`
   uncommitted or vs base; `l` history; `n` notes; `p` send notes; `c` the
   commit message (enter commits, shift-enter a new line, esc leaves it);
-  `g`/`G` first and last; `r` refresh; `?` all keys. Chords with cmd, ctrl
-  or alt are left to the app.
+  `g`/`G` first and last; `r` refresh; `/` search; `?` all keys. Chords with
+  cmd, ctrl or alt are left to the app.
+- **Search** (`/`, `search.js`): in the changed files (by path) and in the
+  history (by subject, author, sha and refs; the newest 5,000 commits). It
+  filters as you type: every word must match, in any case. `enter` keeps the
+  filter and gives the keys back (in the files it shows the found one), the
+  up and down arrows move while typing, `esc` ends it. A section or a folder
+  then stands for the files it lists: its buttons act on those only.
 - **Diff pane keys**: `j`/`k`, page keys, `g`/`G`, the wheel and clicks move
   the cursor; `v` or a drag selects; `a` writes a note on the selection; on
   a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the

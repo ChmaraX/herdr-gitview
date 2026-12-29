@@ -8,9 +8,11 @@
 //   log: the history · notes: the review notes
 
 import { div } from "gpui-kit";
+import { v_flex } from "gpui-base";
 import { commitBox, filesHeader, subHeader } from "./chrome.js";
 import { renderRow, rowSize } from "./listview.js";
-import { COMMIT_ROW, commitRow, loadLog, logMove, openCommit, openLog, toggleLogFilter } from "./history.js";
+import { COMMIT_ROW, commitRow, endSearch, loadLog, logMove, logSearchKey, openCommit, openLog, startSearch, toggleLogFilter } from "./history.js";
+import { searchBar, searchKey } from "./search.js";
 import { treeMode } from "./shared.js";
 import { editorLabel } from "./nvim.js";
 
@@ -30,16 +32,46 @@ const padded = (sizes) => [6, ...sizes, 6];
 // stay at the bottom with no files, while loading or on an error.
 const empty = (t, text) => div().flex_1().min_h(0).px(16).py(12).text_color(t.dim).child(text);
 
+// The search under a view's header, while there is one.
+const withSearch = (header, bar) => v_flex().flex_none().child(header).children([bar].filter(Boolean));
+
+// ---- the changed files' search (`/`) ----
+const startFileSearch = (v) => { if (v.work) v.work.typing = true; };
+
+// Every file again, on the one the diff pane shows.
+function endFileSearch(v) {
+  v.work.typing = false;
+  v.work.search("");
+  const row = v.shownRow();
+  if (row) v.work.select(row);
+  v.reveal(v.work.selectedIndex(), { center: true });
+}
+
+// While it's typed no diff loads: enter (or the arrows) shows the file.
+function fileSearchKey(v, e, cx) {
+  if (!v.work?.typing) {
+    if (!v.work?.query || e.key !== "escape") return null;
+    endFileSearch(v);
+    return true;
+  }
+  return searchKey(v.work, e, {
+    move: (delta) => v.move(delta, cx),
+    enter: () => { const row = v.work.row(); if (row?.kind === "file") v.select(row, cx); },
+    end: () => endFileSearch(v),
+    typed: () => v.reveal(v.work.selectedIndex(), { margin: 28 }),
+  });
+}
+
 // A list of file rows (the changed files or a commit's).
 function filesBody(v, t, focused, list) {
   const rows = list?.rows ?? [];
-  if (!rows.length) return empty(t, v.error ?? (list ? "No changes" : v.loads.busy() ? "Loading changes…" : "No folder"));
+  if (!rows.length) return empty(t, v.error ?? (list?.query ? "No file found" : list ? "No changes" : v.loads.busy() ? "Loading changes…" : "No folder"));
   v.scroll.measure(padded(rows.map(rowSize)));
   const ctx = {
     t, selected: list.row()?.key, hover: v.hover, focused, tree: list.tree, inNvim: (row) => v.handedOff(row),
-    onClick: (row, e, cx) => v.clickRow(row, e, cx),
+    onClick: (row, e, cx) => { list.typing = false; v.clickRow(row, e, cx); },
     onHover: (row, h, cx) => v.hoverRow(row.key, h, cx),
-    onAction: (op, row, cx) => { v.focusHere(cx); v.rowAction(op, row, cx); cx.notify(); },
+    onAction: (op, row, cx) => { list.typing = false; v.focusHere(cx); v.rowAction(op, row, cx); cx.notify(); },
   };
   return v.scroll.view(t, (i) => (i === 0 || i > rows.length ? div().h(6) : renderRow(rows[i - 1], ctx)));
 }
@@ -53,7 +85,9 @@ export const MODES = {
     // `row`: show that one (a note's file, `line`: the note); else the diff
     // pane goes back from a commit's file to the list's.
     enter: (v, cx, { row, line } = {}) => (row ? v.select(row, cx, { line }) : v.reshowWork(cx)),
-    header: (v, t, notes) => filesHeader(t, {
+    searched: (v) => v.work,
+    capture: fileSearchKey,
+    header: (v, t, notes) => withSearch(filesHeader(t, {
       status: v.work?.status,
       files: v.work?.files() ?? 0,
       ...v.work?.totals(),
@@ -64,7 +98,7 @@ export const MODES = {
       onNotes: (cx) => { v.setMode("notes", cx); cx.notify(); },
       onTree: (cx) => v.toggleTree(cx),
       onLog: (cx) => { openLog(v, cx); cx.notify(); },
-    }),
+    }), searchBar(t, v.work, v.work?.rows.filter((r) => r.kind === "file").length, () => startFileSearch(v))),
     body: (v, t, focused) => filesBody(v, t, focused, v.work),
     under: (v, t) => (v.scope === "worktree" && v.work
       ? commitBox(t, v.commitInput, v.typing, v.work.status.sections.some((s) => s.id === "staged"), v.commitRunning(), (cx) => v.commit(cx), v.width < 320)
@@ -76,6 +110,8 @@ export const MODES = {
       { caps: ["enter"], label: enterLabel, rank: 3, on: { enter: (v, cx) => v.enter(cx), e: (v, cx) => v.enter(cx) } },
       { caps: ["x"], label: "discard", rank: 4, when: worktree, on: { x: (v, cx) => v.rowAction("discard", null, cx) } },
       { caps: ["c"], label: "commit", rank: 5, when: worktree, on: { c: (v) => worktree(v) && v.commitInput.focus() } },
+      { caps: ["escape"], label: "end search", rank: 0.5, when: (v) => Boolean(v.work?.query), on: {} }, // fileSearchKey
+      { caps: ["/"], label: "search", rank: 5.5, on: { "/": startFileSearch } },
       { caps: ["l"], label: "history", rank: 6, on: { l: (v, cx) => openLog(v, cx) } },
       { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
       { caps: ["n"], label: "notes", rank: 8, on: { n: back("notes") } },
@@ -114,29 +150,34 @@ export const MODES = {
     // `history`: a fresh one (`l`); loaded when it has no commits yet.
     enter: (v, cx, { history } = {}) => {
       if (history) v.history = history;
+      v.history.typing = false;
       if (!v.history.commits.length) loadLog(v, cx);
     },
-    header: (v, t) => subHeader(t, {
+    // While the search is typed, every key is its (keys.js handleKey).
+    searched: (v) => v.history,
+    capture: (v, e) => (v.history.typing ? logSearchKey(v, e) : null),
+    header: (v, t) => withSearch(subHeader(t, {
       title: "History",
       detail: v.history.filter ? `since ${v.work?.where.base?.label ?? "the base"}` : v.work?.status.branch ?? "",
       pill: v.history.filter ? "branch" : "all",
       onPill: (cx) => { toggleLogFilter(v, cx); cx.notify(); },
       loading: v.loads.shown(),
       onBack: (cx) => { v.setMode("files", cx); cx.notify(); },
-    }),
+    }), searchBar(t, v.history, v.history.shown().length, (cx) => startSearch(v, cx))),
     body: (v, t, focused) => {
-      const commits = v.history.commits;
+      const commits = v.history.shown();
       // "Loading history…" only once it takes a while (the spinner's 250 ms).
-      if (!commits.length) return empty(t, v.history.loading ? (v.loads.shown() ? "Loading history…" : "") : "No commits");
+      if (!commits.length) return empty(t, v.history.loading ? (v.loads.shown() ? "Loading history…" : "") : v.history.query ? "No commit found" : "No commits");
       v.scroll.measure(padded(commits.map(() => COMMIT_ROW)));
-      const ctx = { t, selected: v.history.selected, focused, onClick: (i, cx) => { v.focusHere(cx); v.history.selected = i; openCommit(v, commits[i], cx); cx.notify(); } };
+      const ctx = { t, selected: v.history.selected, focused, onClick: (i, cx) => { v.focusHere(cx); v.history.typing = false; v.history.selected = i; openCommit(v, commits[i], cx); cx.notify(); } };
       return v.scroll.view(t, (i) => (i === 0 || i > commits.length ? div().h(6) : commitRow(commits[i - 1], i - 1, ctx)));
     },
     keys: [
       { caps: ["j", "k"], label: "move", on: { j: (v) => logMove(v, 1), down: (v) => logMove(v, 1), k: (v) => logMove(v, -1), up: (v) => logMove(v, -1) } },
       { caps: ["enter"], label: "files", rank: 1, on: { enter: (v, cx) => openCommit(v, v.history.current(), cx), right: (v, cx) => openCommit(v, v.history.current(), cx) } },
-      { caps: ["w"], label: "branch / all", rank: 2, on: { w: (v, cx) => toggleLogFilter(v, cx) } },
-      { caps: ["escape"], label: "back", rank: 3, on: { escape: back("files"), h: back("files"), left: back("files"), l: back("files") } },
+      { caps: ["/"], label: "search", rank: 2, on: { "/": (v, cx) => startSearch(v, cx) } },
+      { caps: ["w"], label: "branch / all", rank: 3, on: { w: (v, cx) => toggleLogFilter(v, cx) } },
+      { caps: ["escape"], label: (v) => (v.history?.query ? "end search" : "back"), rank: 4, on: { escape: (v, cx) => (v.history.query ? endSearch(v) : v.setMode("files", cx)), h: back("files"), left: back("files"), l: back("files") } },
     ],
   },
   notes: {

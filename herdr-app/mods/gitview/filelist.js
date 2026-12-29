@@ -3,6 +3,7 @@
 // on which machine, and for a commit which one: it was loaded with the
 // status, so an op always goes to the repo the rows came from.
 
+import { matcher } from "./search.js";
 import { entryOf, fileOrder, lineTotals, listRows, parentDirs, viewOf } from "./model.js";
 
 // Where a row is, as the selection keeps it: {section, path} (a folder's
@@ -20,11 +21,35 @@ export class FileList {
     this.selected = null; // {section, path}
     this.collapsed = new Set();
     this.rows = [];
+    this.query = ""; // the search (`/`): only files whose path has it are listed
+    this.typing = false; // the keys go to the query
   }
 
+  // The status as listed: all of it, or the files the search finds (their
+  // sections and folders then stand for those only).
+  listed() {
+    if (!this.query.trim() || !this.status) return this.status;
+    const matches = matcher(this.query);
+    const sections = this.status.sections.map((s) => ({ ...s, files: s.files.filter((f) => matches(`${f.path}\n${f.orig ?? ""}`)) }));
+    return { ...this.status, sections: sections.filter((s) => s.files.length) };
+  }
+
+  // Folded folders open while it searches: a match inside shows.
   rebuild(tree) {
     this.tree = tree;
-    this.rows = listRows(this.status, { tree, collapsed: this.collapsed });
+    this.rows = listRows(this.listed(), { tree, collapsed: this.query.trim() ? new Set() : this.collapsed });
+  }
+
+  // The selected row stays while it's found, else the first file found.
+  search(query) {
+    this.query = query;
+    this.rebuild(this.tree);
+    if (!this.row()) this.select(this.rows.find((r) => r.kind === "file") ?? null);
+  }
+
+  // A file the search leaves out, as a row (null: it has no changes).
+  hiddenFile(path, section) {
+    return listRows(this.status).find((r) => r.kind === "file" && r.file.path === path && r.section.id === section) ?? null;
   }
 
   // A new status for the same list: the same row, else the same file in its
@@ -112,7 +137,7 @@ export class FileList {
     const match = (r) => r.kind === "file" && r.file.path === path && (!section || r.section.id === section);
     let row = this.rows.find(match);
     if (!row && this.tree) {
-      const hidden = listRows(this.status, { tree: true }).find(match);
+      const hidden = listRows(this.listed(), { tree: true }).find(match);
       if (!hidden) return null;
       for (const d of parentDirs(hidden)) this.collapsed.delete(d);
       this.rebuild(this.tree);
@@ -156,7 +181,7 @@ export class FileList {
   // The file `delta` files on from the view's (J/K: the order the list
   // shows, folded folders too), or null past the ends.
   stepFile(view, delta) {
-    const order = fileOrder(this.status, this.tree);
+    const order = fileOrder(this.listed(), this.tree);
     const at = order.findIndex((r) => r.file.path === view.path && r.section.id === view.section);
     const next = at >= 0 ? order[at + delta] : null;
     return next ? this.findFile(next.file.path, next.section.id) : null;
