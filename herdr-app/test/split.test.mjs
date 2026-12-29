@@ -1,4 +1,4 @@
-// The side by side diff (`t`).
+// The side by side diff (`t`), and `=` (fold / unfold).
 import { world, reset } from "./stub.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -84,4 +84,10 @@ test("side by side: a long line's end can be scrolled into its half", () => {
   setSplit(true);
   v.scroll.setContent(v.contentWidth());
   assert.equal(v.scroll.range() - v.scroll.vw, 500 - 200);
+});
+
+test("= unfolds and folds back, keeping the line", () => {
+  const v = pane();
+  v.type("=", "=");
+  assert.deepEqual(v.loaded, [[true, true], [false, true]]);
 });

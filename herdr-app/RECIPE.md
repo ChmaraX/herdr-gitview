@@ -113,7 +113,8 @@ of it out and brings back the stock Changes panel.
   the cursor; `v` or a drag selects; `a` writes a note on the selection; on
   a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the
   shown file; `J`/`K` the next or previous file (the list follows); `m` Diff
-  or Preview; `t` unified or side by side; `enter` the editor at the cursor's line; `esc` clears the
+  or Preview; `t` unified or side by side; `=` unfolds
+  the unchanged lines or folds them again; `enter` the editor at the cursor's line; `esc` clears the
   selection.
 - **Vim motions** (opt-in, `vim.js`): `V` or a `[V] vim off/on` switch in
   the diff pane's footer (shared `gitview.vim`, off by default) adds counts (`5j`), `gg`,

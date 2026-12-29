@@ -11,7 +11,7 @@
 // enter opens nvim at the cursor (on a fold: unfolds); s/u/x stage,
 // unstage, discard the file; J/K next/previous file of the list; m Diff or
 // Preview (markdown, images, SVGs: preview.js); t unified or side by side;
-// p sends the notes; esc
+// = unfolds the unchanged lines or folds them again; p sends the notes; esc
 // clears. V (or the footer's switch) adds vim motions, off by default
 // (vim.js: counts, gg, :<line>, ]c, ctrl-d/u, zz, 0/$, y, /search, relative
 // numbers). Commands: `gitview-diff.key:<key>`, `gitview-diff.note:<text>`,
@@ -62,6 +62,7 @@ const KEYS = [
   { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
   { caps: ["m"], label: "diff / preview", rank: 4, when: (v) => Boolean(previewKind(v.view)), on: { m: (v, cx) => v.togglePreview(cx) } },
   { caps: ["t"], label: () => (splitOn() ? "unified" : "side by side"), rank: 4.2, when: diffShown, on: { t: inDiff((v) => v.toggleSplit()) } },
+  { caps: ["="], label: (v) => (v.unfold ? "fold" : "unfold"), rank: 4.4, when: diffShown, on: { "=": inDiff((v, cx) => v.toggleFolds(cx)) } },
   { caps: ["v"], label: "select", rank: 5, when: diffShown, on: { v: inDiff((v) => { v.anchor = v.anchor === null ? v.cursor : null; }) } },
   { caps: ["a"], label: "note", rank: 6, when: diffShown, on: { a: inDiff((v) => v.annotate()) } },
   { caps: ["enter"], label: (v) => editorLabel(v.view?.root, v.view?.on), rank: 3, on: { enter: (v, cx) => v.enterKey(cx) } },
@@ -637,6 +638,12 @@ export default class GitDiff extends View {
 
   unfoldAll(cx) {
     this.unfold = true;
+    if (this.view) this.loadDiff(cx, { keep: true });
+  }
+
+  // `=`: every fold of this file open, or folded again.
+  toggleFolds(cx) {
+    this.unfold = !this.unfold;
     if (this.view) this.loadDiff(cx, { keep: true });
   }
 
