@@ -49,6 +49,7 @@ line you're on. You never leave Herdr.
   and diffs. `w` filters it to the commits your branch added.
 - **Knows what your branch was cut from** - branch scope diffs against the
   branch you actually branched off ([Branch scope](TUI.md#branch-scope)).
+  `b` chooses another one, for a stack of PRs; each branch keeps its own.
 - **Review notes to any agent** - select diff lines, write a note under them,
   and send the batch into the input of any agent in Herdr. It types, without
   the clipboard; you decide when to press enter. Notes work on "vs base"
@@ -124,6 +125,7 @@ The footer shows the keys that work right now; `?` lists them all.
 | `c` | list | Write the commit message (`enter` commits, `shift+enter` new line) |
 | `t` | list | Flat or tree |
 | `w` | list | Uncommitted or vs the base branch |
+| `b` | list | Choose the base branch |
 | `l` / `n` | list | History / notes |
 | `J` / `K` | diff | Next / previous file |
 | `v`, `a` | diff | Select lines, write a note |

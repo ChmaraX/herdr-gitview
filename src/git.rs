@@ -81,6 +81,28 @@ pub struct AppStatus {
     pub ignored_dirs: Vec<PathBuf>,
 }
 
+/// Branch scope's base: see [`Repo::find_base`].
+#[derive(Debug, Clone)]
+pub struct FoundBase {
+    pub label: String,
+    /// Its merge-base with HEAD.
+    pub merge_base: String,
+    /// The branch the person chose, when it can't be the base (deleted, or
+    /// no commit in common): this is the automatic one instead.
+    pub unusable: Option<String>,
+}
+
+/// Branches to choose a base from: see [`Repo::base_choices`].
+#[derive(Debug, Clone)]
+pub struct BaseChoices {
+    /// The checked-out branch (`None` when detached: nothing to choose for).
+    pub branch: Option<String>,
+    /// The full ref chosen for it, if any.
+    pub chosen: Option<String>,
+    /// Full refs, the local ones first, each group newest commit first.
+    pub refs: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Repo {
     pub root: PathBuf,
@@ -448,16 +470,128 @@ impl Repo {
         "HEAD".to_string()
     }
 
-    /// The configured or auto-detected base ref plus its merge-base with
-    /// HEAD, resolved in one place for both panes.
+    /// The base ref plus its merge-base with HEAD ([`Repo::find_base`]).
     pub fn resolve_base(&self, cfg_base: &str) -> Result<(String, String)> {
-        let base = if cfg_base.is_empty() {
+        let found = self.find_base(cfg_base)?;
+        Ok((found.label, found.merge_base))
+    }
+
+    /// Branch scope's base, found in one place for the app and the TUI: the
+    /// one chosen for this branch ([`Repo::choose_base`]), else the
+    /// config's, else the detected one.
+    pub fn find_base(&self, cfg_base: &str) -> Result<FoundBase> {
+        let chosen = match self.head_branch() {
+            Some(branch) => self.chosen_base(&branch)?,
+            None => None,
+        };
+        let mut unusable = None;
+        if let Some(full) = chosen {
+            let label = branch_label(&full).to_string();
+            if let Some(merge_base) = self.branch_merge_base(&full)? {
+                return Ok(FoundBase {
+                    label,
+                    merge_base,
+                    unusable,
+                });
+            }
+            unusable = Some(label);
+        }
+        let label = if cfg_base.is_empty() {
             self.detect_base()
         } else {
             cfg_base.to_string()
         };
-        let mb = self.merge_base(&base)?;
-        Ok((base, mb))
+        let merge_base = self.merge_base(&label)?;
+        Ok(FoundBase {
+            label,
+            merge_base,
+            unusable,
+        })
+    }
+
+    /// The full ref chosen as `branch`'s base, if any.
+    fn chosen_base(&self, branch: &str) -> Result<Option<String>> {
+        let out = self.git_lenient(&["config", "--get", &base_key(branch)])?;
+        match out.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )),
+            Some(1) if out.stderr.is_empty() => Ok(None), // not set
+            _ => bail!(
+                "reading the base of {branch}: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        }
+    }
+
+    /// Choose `base` (a full branch ref) as `branch`'s base, or go back to
+    /// the automatic one (`None`). Kept in the repo's git config as
+    /// `branch.<name>.gitview-base`, so git renames and deletes it with the
+    /// branch, and each branch of a stack has its own.
+    pub fn choose_base(&self, branch: &str, base: Option<&str>) -> Result<()> {
+        let key = base_key(branch);
+        match base {
+            Some(full) if !is_branch_ref(full) => bail!("{full} is not a branch"),
+            Some(full) => self.git(&["config", "--replace-all", &key, full])?,
+            None if self.chosen_base(branch)?.is_none() => return Ok(()),
+            None => self.git(&["config", "--unset-all", &key])?,
+        };
+        Ok(())
+    }
+
+    /// The branches the checked-out one can be compared with.
+    pub fn base_choices(&self) -> Result<BaseChoices> {
+        let branch = self.head_branch();
+        let chosen = match &branch {
+            Some(b) => self.chosen_base(b)?,
+            None => None,
+        };
+        let own = branch.as_ref().map(|b| format!("refs/heads/{b}"));
+        let raw = self.git(&[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes",
+        ])?;
+        let (mut refs, remote): (Vec<String>, Vec<String>) = String::from_utf8_lossy(&raw)
+            .lines()
+            .filter(|r| Some(*r) != own.as_deref())
+            .filter(|r| !(r.starts_with("refs/remotes/") && r.ends_with("/HEAD")))
+            .map(str::to_string)
+            .partition(|r| r.starts_with("refs/heads/"));
+        refs.extend(remote);
+        Ok(BaseChoices {
+            branch,
+            chosen,
+            refs,
+        })
+    }
+
+    /// The merge-base of HEAD and the branch ref `full`; `None` when the
+    /// branch is gone or shares no commit. A git that couldn't run (a
+    /// machine out of reach) is an error, not a deleted branch.
+    fn branch_merge_base(&self, full: &str) -> Result<Option<String>> {
+        if !is_branch_ref(full) {
+            return Ok(None);
+        }
+        // The pattern also matches what's under it (`a` and `a/b`).
+        let found = self.git(&["for-each-ref", "--format=%(refname)", full])?;
+        if !String::from_utf8_lossy(&found).lines().any(|r| r == full) {
+            return Ok(None);
+        }
+        let out = self.git_lenient(&["merge-base", "HEAD", full])?;
+        match out.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )),
+            Some(1) if out.stderr.is_empty() => Ok(None), // nothing in common
+            _ => bail!(
+                "comparing with {}: {}",
+                branch_label(full),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        }
     }
 
     /// How many commits HEAD has on top of `from` (a ref or merge-base),
@@ -1411,6 +1545,23 @@ fn conventional_rank(name: &str) -> u8 {
         "develop" | "development" => 3,
         _ => 4,
     }
+}
+
+/// Where a branch's chosen base is kept in the repo's git config.
+fn base_key(branch: &str) -> String {
+    format!("branch.{branch}.gitview-base")
+}
+
+/// A full branch ref (so never an option to git).
+fn is_branch_ref(name: &str) -> bool {
+    branch_label(name) != name
+}
+
+/// A full branch ref as people write it: `main`, `origin/main`.
+pub fn branch_label(full: &str) -> &str {
+    full.strip_prefix("refs/heads/")
+        .or_else(|| full.strip_prefix("refs/remotes/"))
+        .unwrap_or(full)
 }
 
 /// Is this a trunk name rather than a feature branch?

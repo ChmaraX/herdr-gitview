@@ -327,6 +327,23 @@ fn paths(status: &Value, section: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_base_is_chosen_on_the_repos_machine() {
+    let w = world("bases");
+    let choices = w.both(&["bases"]);
+    let branch = choices["branch"].as_str().unwrap();
+    w.both(&["set-base", "--branch", branch, "--base", "refs/heads/main"]);
+    assert_eq!(w.both(&["bases"])["chosen"], "refs/heads/main");
+    let status = w.both(&["status", "--scope", "branch"]);
+    assert_eq!(status["base"]["label"], "main");
+    // A branch deleted there isn't taken for a failed call.
+    w.both(&["set-base", "--branch", branch, "--base", "refs/heads/gone"]);
+    let status = w.both(&["status", "--scope", "branch"]);
+    assert_eq!(status["unusable_base"], "gone");
+    w.both(&["set-base", "--branch", branch]);
+    assert_eq!(w.both(&["bases"])["chosen"], Value::Null);
+}
+
+#[test]
 fn status_diff_stage_discard_and_commit_match_with_and_without_on() {
     let w = world("ops");
 

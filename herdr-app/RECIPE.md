@@ -100,7 +100,8 @@ of it out and brings back the stock Changes panel.
 - **List keys**: `s` stage, `u` unstage, `x` discard (asks first) the row,
   folder or section; `enter` opens the file in the editor (on a folder:
   folds it); `h`/`←` and `→` fold and unfold; `t` flat or tree; `w`
-  uncommitted or vs base; `l` history; `n` notes; `p` send notes; `c` the
+  uncommitted or vs base; `b` choose the base branch (kept per branch, in
+  the repo's git config; "Automatic" goes back); `l` history; `n` notes; `p` send notes; `c` the
   commit message (enter commits, shift-enter a new line, esc leaves it);
   `g`/`G` first and last; `r` refresh; `?` all keys. Chords with cmd, ctrl
   or alt are left to the app.
@@ -199,7 +200,7 @@ of it out and brings back the stock Changes panel.
   reload or restart). Per-tab keys drop tabs that are gone.
 - **The binary** `mods/gitview/bin/herdr-gitview`, paths in
   `mods/gitview/config.json`:
-  `json status|diff|file|stage|unstage|discard|commit|log|commit-files|notes|nvim|editor|send|sidebar`
+  `json status|diff|file|stage|unstage|discard|commit|log|bases|set-base|commit-files|notes|nvim|editor|send|sidebar`
   `app-setup install|uninstall` and `app-install [--uninstall]` (the
   installer, `src/appinstall.rs`). Every repo op takes `--on <machine>`
   (git runs there through `hc exec --on`) and `--root`. The contract is the

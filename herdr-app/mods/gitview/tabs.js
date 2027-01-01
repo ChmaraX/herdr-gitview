@@ -12,7 +12,7 @@
 import { History } from "./history.js";
 import { Scroller } from "./scroller.js";
 
-export const PER_TAB = ["at", "ctx", "loadedKey", "statusAt", "error", "scope", "mode", "work", "commitFiles", "history", "noteSel", "tops", "scroll", "commitInput", "watcher"];
+export const PER_TAB = ["at", "ctx", "loadedKey", "statusAt", "error", "scope", "mode", "work", "commitFiles", "history", "picker", "noteSel", "tops", "scroll", "commitInput", "watcher"];
 
 let made = 0;
 
@@ -30,6 +30,7 @@ export class TabView {
     this.work = null; // FileList: the changed files
     this.commitFiles = null; // FileList: a commit's files (history)
     this.history = new History(false);
+    this.picker = null; // BasePicker, once `b` opened it
     this.noteSel = 0;
     this.tops = {}; // each view's scroll (setMode)
     // Its own element id: a tab's list measures itself when it first shows.
