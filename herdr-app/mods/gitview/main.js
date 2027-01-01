@@ -636,9 +636,10 @@ export default class GitList extends View {
     ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
     const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
     const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
+    let advanced = false;
     if (same) {
       old.setReview(reviewOn());
-      old.update(status, where);
+      advanced = old.update(status, where);
     } else {
       this.work = new FileList(status, where);
       this.work.setReview(reviewOn());
@@ -658,7 +659,7 @@ export default class GitList extends View {
       });
     }
     else this.watcher.root = null; // a local repo's watch ends
-    this.followSelection();
+    this.followSelection({ advanced });
     // cmd-g's tab: its pane came with it, so its first file shows at once.
     if (this.place.showsFirstFile && this.mode === "files" && !liveView(viewIn(this.tab()))) {
       const first = this.work.shownFile();
@@ -677,15 +678,17 @@ export default class GitList extends View {
   // anywhere), the pane shows where the list's selection went
   // (FileList.update: the same file in its new section, else the file now
   // where it was), else nothing. A list with nothing selected takes the
-  // pane's file as its selection.
-  followSelection() {
+  // pane's file as its selection. `advanced`: review mode moved the selection
+  // on; the pane goes along, also from a file still where it was (a folder
+  // was staged, the pane on a file outside it).
+  followSelection({ advanced = false } = {}) {
     const tab = this.tab();
     const work = this.work;
     if (!tab || !work || !MODES[this.mode].actsOnWork) return;
     const view = liveView(viewIn(tab));
     if (!view || view.commit || view.root !== work.where.root || view.on !== work.where.on) return;
     const there = work.findFile(view.path, view.section);
-    if (there) {
+    if (there && !advanced) {
       if (!work.row()) work.select(there);
       // Its rev moved (an agent wrote to it, it was staged in part): the
       // pane reloads it, and its header follows the counts.

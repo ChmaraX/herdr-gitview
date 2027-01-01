@@ -37,7 +37,7 @@ export class FileList {
   // A new status for the same list: the same row, else the same file in its
   // new section (just staged), else (it went) the file now where it was,
   // else the last one. In review mode a row that left the unstaged files
-  // gives way to the next one to review instead (nextUnstaged).
+  // gives way to the next one to review instead (nextUnstaged): true then.
   update(status, where) {
     const was = this.selected;
     const index = this.selectedIndex();
@@ -45,13 +45,15 @@ export class FileList {
     this.status = status;
     this.where = where;
     this.rebuild(this.tree);
-    if (!was || this.row()) return;
+    if (!was || this.row()) return false;
     const folder = was.path.endsWith("/");
     const moved = folder ? null : this.rows.find((r) => r.kind === "file" && r.file.path === was.path);
     const wanted = (r) => (folder ? r.kind !== "header" : r.kind === "file");
     const near = this.rows.slice(Math.max(0, index)).find(wanted) ?? this.rows.findLast(wanted);
     const reviewing = this.review && ["conflicts", "changes"].includes(was.section) && (!moved || moved.section.id === "staged");
-    this.select((reviewing ? this.nextUnstaged(old, was) : null) ?? moved ?? near ?? null);
+    const next = reviewing ? this.nextUnstaged(old, was) : null;
+    this.select(next ?? moved ?? near ?? null);
+    return Boolean(next);
   }
 
   // The unstaged file after the spot `was` in the status `old` (folded
