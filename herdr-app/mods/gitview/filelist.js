@@ -28,20 +28,33 @@ export class FileList {
   }
 
   // A new status for the same list: the same row, else the same file in its
-  // new section (just staged), else (it went) the file now where it was,
-  // else the last one.
+  // new section (unstaged, or staged with none left to go on to:
+  // nextUnstaged), else (it went) the one now in its place in the section,
+  // else the section's last, else (the section went) the list's first.
   update(status, where) {
     const was = this.selected;
-    const index = this.selectedIndex();
+    const folder = was?.path.endsWith("/");
+    const peers = () => this.rows.filter((r) => r.section.id === was?.section && (folder ? r.kind !== "header" : r.kind === "file"));
+    const at = peers().findIndex((r) => isAt(r, was));
     this.status = status;
     this.where = where;
     this.rebuild(this.tree);
     if (!was || this.row()) return;
-    const folder = was.path.endsWith("/");
     const moved = folder ? null : this.rows.find((r) => r.kind === "file" && r.file.path === was.path);
-    const wanted = (r) => (folder ? r.kind !== "header" : r.kind === "file");
-    const near = this.rows.slice(Math.max(0, index)).find(wanted) ?? this.rows.findLast(wanted);
-    this.select(moved ?? near ?? null);
+    const left = peers();
+    this.select(moved ?? left[Math.max(0, at)] ?? left.at(-1) ?? this.rows.find((r) => r.kind !== "header" && (folder || r.kind === "file")) ?? null);
+  }
+
+  // `paths` of `section` are being staged: the next unstaged file, else the
+  // one before (folded folders' files too), or null when none is left.
+  nextUnstaged(section, paths) {
+    const order = fileOrder(this.status, this.tree).filter((r) => !r.section.cached);
+    const staged = (r) => r.section.id === section && paths.includes(r.file.path);
+    const at = order.findIndex(staged);
+    if (at < 0) return null;
+    const left = (r) => !staged(r);
+    const next = order.slice(at).find(left) ?? order.slice(0, at).findLast(left);
+    return next ? this.findFile(next.file.path, next.section.id) : null;
   }
 
   select(row) {
