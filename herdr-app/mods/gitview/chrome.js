@@ -177,9 +177,8 @@ export function diffHeader(t, view, { loading, onClose, rich }) {
 // The stock Changes panel's commit row: enter commits the staged changes,
 // or everything when nothing is staged.
 // `narrow`: the button just says "Commit" (the message gets the room).
-// `stagedOnly` (review mode): never everything, so dim with nothing staged.
-export function commitBox(t, state, typing, staged, busy, onCommit, { narrow = false, stagedOnly = false } = {}) {
-  const ready = Boolean(state.value().trim()) && !busy && (staged || !stagedOnly);
+export function commitBox(t, state, typing, staged, busy, onCommit, narrow = false) {
+  const ready = Boolean(state.value().trim()) && !busy;
   return h_flex()
     .flex_none()
     .items_end()
@@ -218,7 +217,7 @@ export function commitBox(t, state, typing, staged, busy, onCommit, { narrow = f
         .bg(ready ? t.solid : t.raised)
         .text_color(ready ? t.solid_foreground : t.dim)
         .text_size(12)
-        .child(busy ? "Committing…" : narrow ? "Commit" : staged || stagedOnly ? "Commit staged" : "Commit all"),
+        .child(busy ? "Committing…" : narrow ? "Commit" : staged ? "Commit staged" : "Commit all"),
     );
 }
 

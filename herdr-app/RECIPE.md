@@ -110,12 +110,6 @@ of it out and brings back the stock Changes panel.
   shown file; `J`/`K` the next or previous file (the list follows); `m` Diff
   or Preview; `enter` the editor at the cursor's line; `esc` clears the
   selection.
-- **Review mode** (opt-in): `R` in the list (shared `gitview.review`, off by
-  default; while on, a `[R] review on` switch in the list's footer). Staged
-  is listed last; when the selected file or folder leaves the unstaged files,
-  the selection and the diff go to the next unstaged file, else the one
-  before; the commit row commits only what's staged and refuses with nothing
-  staged (`json commit --staged`). Off, all three are as described here.
 - **Vim motions** (opt-in, `vim.js`): `V` or a `[V] vim off/on` switch in
   the diff pane's footer (shared `gitview.vim`, off by default) adds counts (`5j`), `gg`,
   `42G` / `:42`, `]c` / `[c`, `ctrl-d` / `ctrl-u`, `zz` / `zt` / `zb`,

@@ -610,28 +610,6 @@ fn commit_with_nothing_staged_takes_every_change_but_hidden_untracked_files() {
 }
 
 #[test]
-fn commit_staged_refuses_with_nothing_staged_and_stages_nothing() {
-    let repo = fixture("json-commit-staged-only");
-    write(&repo.dir, "base.txt", "one\nTWO\n");
-    write(&repo.dir, "later.txt", "later\n");
-    let head = git_out(&repo.dir, &["rev-parse", "HEAD"]);
-
-    let err = gv_err(&repo.dir, &["commit", "--staged", "--", "reviewed"]);
-    assert_eq!(err, "nothing staged: stage files first");
-    assert_eq!(git_out(&repo.dir, &["rev-parse", "HEAD"]), head);
-    assert!(section(&gv(&repo.dir, &["status"]), "staged").is_empty());
-
-    gv(&repo.dir, &["stage", "--", "base.txt"]);
-    let done = gv(&repo.dir, &["commit", "--staged", "--", "reviewed"]);
-    assert_eq!(done["all"], false, "{done}");
-    assert_eq!(committed(&repo.dir, "HEAD"), ["base.txt"]);
-    assert_eq!(
-        section(&gv(&repo.dir, &["status"]), "changes"),
-        ["later.txt"]
-    );
-}
-
-#[test]
 fn commit_with_something_staged_takes_only_the_staged_changes() {
     let repo = fixture("json-commit-staged");
     write(&repo.dir, "staged.txt", "one\n");

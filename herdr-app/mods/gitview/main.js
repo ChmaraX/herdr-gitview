@@ -19,7 +19,7 @@ import { Tracer, event, run } from "./telemetry.js";
 import { endTerminal, gv, labelled, message, onArgs } from "./engine.js";
 import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
 import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
-import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, openTabs, reviewOn, setHandoff, setOpenTab, setReview, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
+import { answer, askIn, cursorIn, handoffIn, setIgnoredDirs, handoffs, liveView, notesKey, notesOf, openTabs, setHandoff, setOpenTab, setTreeMode, setView, treeMode, viewIn } from "./shared.js";
 import { aimAt, diffPane, panelState, herdrNvimPanes, takePlace } from "./layout.js";
 import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyboard, watch } from "./modkit.js";
 import { listPlacement } from "./placement.js";
@@ -299,9 +299,6 @@ export default class GitList extends View {
       return answer(tab, a.seq, row ? null : a.op === "next" ? "last file" : "first file");
     }
     if (!["stage", "unstage", "discard"].includes(a.op) || !v || v.commit) return answer(tab, a.seq);
-    // Review mode goes on from the pane's file, also with a folder selected.
-    const row = reviewOn() && a.op === "stage" ? this.work?.findFile(v.path, v.section) : null;
-    if (row) this.work.select(row);
     this.act([a.op, "--section", v.section, "--", v.path], { root: v.root, on: v.on }, cx, { tab, seq: a.seq });
     if (a.op === "discard") this.confirmClosing(); // the pane's confirm
   }
@@ -636,13 +633,9 @@ export default class GitList extends View {
     ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
     const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
     const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
-    let advanced = false;
-    if (same) {
-      old.setReview(reviewOn());
-      advanced = old.update(status, where);
-    } else {
+    if (same) old.update(status, where);
+    else {
       this.work = new FileList(status, where);
-      this.work.setReview(reviewOn());
       this.work.rebuild(treeMode());
       this.commitFiles = null;
       this.setMode("files", cx);
@@ -659,7 +652,7 @@ export default class GitList extends View {
       });
     }
     else this.watcher.root = null; // a local repo's watch ends
-    this.followSelection({ advanced });
+    this.followSelection();
     // cmd-g's tab: its pane came with it, so its first file shows at once.
     if (this.place.showsFirstFile && this.mode === "files" && !liveView(viewIn(this.tab()))) {
       const first = this.work.shownFile();
@@ -678,17 +671,15 @@ export default class GitList extends View {
   // anywhere), the pane shows where the list's selection went
   // (FileList.update: the same file in its new section, else the file now
   // where it was), else nothing. A list with nothing selected takes the
-  // pane's file as its selection. `advanced`: review mode moved the selection
-  // on; the pane goes along, also from a file still where it was (a folder
-  // was staged, the pane on a file outside it).
-  followSelection({ advanced = false } = {}) {
+  // pane's file as its selection.
+  followSelection() {
     const tab = this.tab();
     const work = this.work;
     if (!tab || !work || !MODES[this.mode].actsOnWork) return;
     const view = liveView(viewIn(tab));
     if (!view || view.commit || view.root !== work.where.root || view.on !== work.where.on) return;
     const there = work.findFile(view.path, view.section);
-    if (there && !advanced) {
+    if (there) {
       if (!work.row()) work.select(there);
       // Its rev moved (an agent wrote to it, it was staged in part): the
       // pane reloads it, and its header follows the counts.
@@ -810,14 +801,6 @@ export default class GitList extends View {
     cx.notify();
   }
 
-  // Every list takes it up as it draws (draw) or loads (loaded).
-  toggleReview(cx) {
-    setReview(!reviewOn());
-    this.work?.setReview(reviewOn());
-    if (this.work) this.reveal(this.work.selectedIndex(), { center: true });
-    cx.notify();
-  }
-
   // Fold (h, left) or unfold (right) the selected folder; on a file, fold
   // goes to its folder.
   fold(close, cx) {
@@ -930,9 +913,8 @@ export default class GitList extends View {
   }
 
   // The engine decides at commit time (as the stock Changes panel commits):
-  // the staged changes, or everything when nothing is staged (review mode:
-  // it refuses then); never while files are in conflict. The button's label
-  // is the last status's guess.
+  // the staged changes, or everything when nothing is staged; never while
+  // files are in conflict. The button's label is the last status's guess.
   commit(cx) {
     const tv = this.cur;
     const text = tv.commitInput.value().trim();
@@ -943,7 +925,7 @@ export default class GitList extends View {
     this.ownOp = { at: started + 60000, paths: [] }; // its index and refs writes
     this.loads.run(cx, "commit", async (cx) => {
       try {
-        const r = await gv(["commit", "--repo", work.where.root, "--root", ...onArgs(work.where.on), ...(reviewOn() ? ["--staged"] : []), "--", text]);
+        const r = await gv(["commit", "--repo", work.where.root, "--root", ...onArgs(work.where.on), "--", text]);
         tv.commitInput.set_value("");
         if (this.cur === tv) this.focusHere(cx);
         notify({ title: "Committed", body: r.summary ?? text, level: "success" });
@@ -1097,7 +1079,6 @@ export default class GitList extends View {
 
   draw(cx) {
     if (this.stale()) this.kick();
-    this.work?.setReview(reviewOn()); // switched in another tab's list
     const t = theme();
     const focused = this.showsFocus();
     const notes = this.notes();
@@ -1128,7 +1109,7 @@ export default class GitList extends View {
       .child(mode.header(this, t, notes))
       .child(mode.body(this, t, focused, notes))
       .children([mode.under?.(this, t)].filter(Boolean))
-      .child(footer(t, { flash: this.flash.text, chips: chipsFor(this), width: this.width, onKeys: () => showKeys(this), toggle: mode.toggle?.(this) ?? null }));
+      .child(footer(t, { flash: this.flash.text, chips: chipsFor(this), width: this.width, onKeys: () => showKeys(this) }));
   }
 }
 

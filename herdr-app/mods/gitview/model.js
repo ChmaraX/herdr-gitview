@@ -8,13 +8,10 @@
 // - dir: {kind: "dir", key: "d:<section>:<path>/", section, path, name, depth, collapsed, count}
 // - file: {kind: "file", key: "<section>:<path>", section, file, depth}
 // `tree`: folders as rows (single-folder chains folded into one, like the
-// TUI's tree); `collapsed`: dir keys whose contents are hidden; `review`:
-// the staged files last, under the ones still to review.
-export function listRows(status, { tree = false, collapsed = new Set(), review = false } = {}) {
+// TUI's tree); `collapsed`: dir keys whose contents are hidden.
+export function listRows(status, { tree = false, collapsed = new Set() } = {}) {
   const out = [];
-  const all = status?.sections ?? [];
-  const sections = review ? [...all.filter((s) => s.id !== "staged"), ...all.filter((s) => s.id === "staged")] : all;
-  for (const section of sections) {
+  for (const section of status?.sections ?? []) {
     if (section.title) out.push({ kind: "header", key: `h:${section.id}`, section });
     if (!tree) {
       for (const file of section.files) out.push({ kind: "file", key: `${section.id}:${file.path}`, section, file, depth: 0 });
@@ -27,8 +24,8 @@ export function listRows(status, { tree = false, collapsed = new Set(), review =
 
 // Every file in the order the list shows it (folded folders included), for
 // next/previous file from the diff pane.
-export function fileOrder(status, tree, review = false) {
-  return listRows(status, { tree, review }).filter((r) => r.kind === "file");
+export function fileOrder(status, tree) {
+  return listRows(status, { tree }).filter((r) => r.kind === "file");
 }
 
 function build(files) {

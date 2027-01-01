@@ -38,40 +38,6 @@ test("a file that went (discarded): the file now where it was, else the last one
   assert.equal(sel(l), null);
 });
 
-// Review mode: staging goes down the unstaged files, never into Staged
-// while one is left.
-const reviewList = (st, tree = false) => {
-  const l = list(st, tree);
-  l.setReview(true);
-  return l;
-};
-
-test("review mode: unstaged above staged; staging the last one goes back up, then follows into Staged", () => {
-  const l = reviewList(status(["a.rs", "b.rs", "c.rs"], ["z.rs"]));
-  assert.deepEqual(l.rows.map((r) => r.key), ["h:changes", "changes:a.rs", "changes:b.rs", "changes:c.rs", "h:staged", "staged:z.rs"]);
-  l.select(l.find("c.rs"));
-  l.update(status(["a.rs", "b.rs"], ["c.rs", "z.rs"]), WHERE);
-  assert.equal(sel(l), "changes:b.rs");
-  l.update(status(["a.rs"], ["b.rs", "c.rs", "z.rs"]), WHERE);
-  assert.equal(sel(l), "changes:a.rs");
-  l.update({ sections: status([], ["a.rs", "b.rs", "c.rs", "z.rs"]).sections.slice(0, 1) }, WHERE);
-  assert.equal(sel(l), "staged:a.rs");
-});
-
-test("review mode, tree: staging a folder's only file, or the folder, skips no file", () => {
-  const only = reviewList(status(["x/one.rs", "y.rs", "z.rs"]), true);
-  only.select(only.find("x/one.rs"));
-  only.update(status(["y.rs", "z.rs"], ["x/one.rs"]), WHERE);
-  assert.equal(sel(only), "changes:y.rs");
-
-  // The next file is in a folded folder: unfolded, as J does.
-  const folder = reviewList(status(["a/1.rs", "a/2.rs", "b/1.rs"], ["z.rs"]), true);
-  folder.toggleFold(folder.find("b/"));
-  folder.select(folder.find("a/"));
-  folder.update(status(["b/1.rs"], ["a/1.rs", "a/2.rs", "z.rs"]), WHERE);
-  assert.equal(sel(folder), "changes:b/1.rs");
-});
-
 test("a partly staged file: each section's row is its own (findFile by section)", () => {
   const l = list(status(["a.rs"], ["a.rs"]));
   assert.equal(l.findFile("a.rs", "changes").key, "changes:a.rs");

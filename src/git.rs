@@ -208,10 +208,10 @@ impl Repo {
     /// `add` would mark the conflict markers resolved); with something
     /// staged, commit just that; with nothing staged, stage every change
     /// first (`add -A`, or `add -u` when untracked files are hidden, so
-    /// none the person can't see go in), or with `staged_only` refuse.
-    /// Returns whether it staged everything. Hooks may take a while, so a
-    /// remote commit gets hc's longest timeout.
-    pub fn commit(&self, message: &str, show_untracked: bool, staged_only: bool) -> Result<bool> {
+    /// none the person can't see go in). Returns whether it staged
+    /// everything. Hooks may take a while, so a remote commit gets hc's
+    /// longest timeout.
+    pub fn commit(&self, message: &str, show_untracked: bool) -> Result<bool> {
         let run = |args: &[&str]| -> Result<()> {
             let out = self
                 .git_command(
@@ -232,9 +232,6 @@ impl Repo {
             bail!("resolve the merge conflicts first");
         }
         let all = self.staged_count()? == 0;
-        if all && staged_only {
-            bail!("nothing staged: stage files first");
-        }
         if all {
             run(&["add", if show_untracked { "-A" } else { "-u" }])?;
         }
