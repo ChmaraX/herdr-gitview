@@ -83,6 +83,9 @@ export default class GitList extends View {
         this.loads.revive(cx, r.before);
         cx.notify();
       }
+      // The app can drop the redraw a load asked for (the list then stayed
+      // on "Loading changes…" until the next poll): asked again until drawn.
+      if (this.loads.undrawn && this.place.shown()) cx.notify();
       if (!this.stale()) return;
       this.notice(cx);
       cx.notify();
@@ -1099,6 +1102,7 @@ export default class GitList extends View {
   }
 
   draw(cx) {
+    this.loads.undrawn = false;
     if (this.stale()) this.kick();
     const t = theme();
     const focused = this.showsFocus();

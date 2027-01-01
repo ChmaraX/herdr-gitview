@@ -30,6 +30,7 @@ export class Loads {
     this.slots = new Map(); // what → {started, at, next}: latest()'s
     this.panes = new ModPanes(); // for revive: app bug #1 (a dropped exec)
     this.onLost = null; // (cx, whats): the copy's own state about lost loads
+    this.undrawn = false; // a load ended and the copy hasn't drawn since (its draw clears it)
   }
 
   // A mod pane went since the last look: the loads running are taken as
@@ -79,6 +80,7 @@ export class Loads {
       } finally {
         this.running.delete(id);
         if (!this.busy()) this.waiters.splice(0).forEach((resolve) => resolve());
+        this.undrawn = true;
         cx.notify();
       }
     });
