@@ -65,22 +65,25 @@ pub struct ResolvedBase {
     pub merge_base: String,
     pub ahead: Option<u32>,
     pub head: Option<String>,
+    /// The base chosen for this branch, when it can't be used.
+    pub unusable: Option<String>,
 }
 
 /// The one place a base is resolved (both panes get it from here — the
-/// diff pane via `Show`): `cfg_base` when pinned, else auto-detected. Runs
+/// diff pane via `Show`): see [`Repo::find_base`]. Runs
 /// several git calls, so the session does it on a thread.
 pub fn resolve_base(repo: &Repo, cfg_base: &str) -> Result<ResolvedBase, String> {
     let head = repo.head_sha();
-    let (base, merge_base) = repo
-        .resolve_base(cfg_base)
+    let found = repo
+        .find_base(repo.head_branch().as_deref(), cfg_base, None)
         .map_err(|e| first_line(&e.to_string()))?;
-    let ahead = repo.commits_ahead(&merge_base);
+    let ahead = repo.commits_ahead(&found.merge_base);
     Ok(ResolvedBase {
-        base,
-        merge_base,
+        base: found.label,
+        merge_base: found.merge_base,
         ahead,
         head,
+        unusable: found.unusable,
     })
 }
 
@@ -626,6 +629,10 @@ impl App {
             }
             BaseThen::Refresh if self.scope == Scope::Branch => self.force_refresh(),
             _ => {}
+        }
+        // Last: the action above may say something of its own.
+        if let Some(chosen) = resolved.unusable {
+            self.set_status(format!("can't compare with {chosen}: using {}", self.base));
         }
     }
 

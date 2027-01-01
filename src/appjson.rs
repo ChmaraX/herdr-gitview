@@ -61,13 +61,14 @@
 //!   HEAD's sha (`null` before the first commit); branch scope adds `base:
 //!   {label, merge_base}` and has one section (`id: "branch"`). Worktree
 //!   sections: `conflicts`, `staged`, `changes` (empty ones left out). In
-//!   branch scope, `--base`/`--merge-base`/`--head` (what the last reply
-//!   said) skip the base detection, a dozen git calls, while HEAD is still
-//!   at `--head`; when it moved (or `--head` is missing), the base is
-//!   resolved again: the one chosen for the branch (`set-base`), else the
-//!   config's `base`, else the detected one. `unusable_base` (only then):
-//!   the chosen branch's name when it's gone or shares no commit with HEAD;
-//!   `base` is the automatic one.
+//!   branch scope the base is the one chosen for the branch (`set-base`;
+//!   then `chosen_base: true`), looked up every time, else the automatic
+//!   one: the config's `base`, else the detected one.
+//!   `--base`/`--merge-base`/`--head` (what the last reply said, when its
+//!   base was automatic) skip the detection, a dozen git calls, while HEAD
+//!   is still at `--head`; when it moved (or `--head` is missing), it's
+//!   detected again. `unusable_base`: the chosen branch's name when it's
+//!   gone or shares no commit with HEAD; `base` is the automatic one.
 //!   - FILE is `{path, orig, kind, letter, add, del, rev}`.
 //!   - `rev` (16 hex digits, opaque) moves when anything the file's diffs
 //!     are made of may have. In worktree scope: what git status says of it
@@ -487,6 +488,9 @@ struct StatusOut<'a> {
     scope: Scope,
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<BranchBase>,
+    /// `base` is the chosen one: not to be passed back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    chosen_base: bool,
     /// The chosen base that couldn't be used.
     #[serde(skip_serializing_if = "Option::is_none")]
     unusable_base: Option<String>,
@@ -559,36 +563,30 @@ fn status(a: &Args) -> Result<Value> {
         if head.is_none() {
             bail!("{NO_COMMITS}, so no branch to compare with its base");
         }
-        // The caller may pass back the base it got last time: base detection
-        // costs a dozen git calls, too many for every poll. It holds only
-        // while HEAD is where it was resolved for: after a rebase or a merge
-        // of the base, it's resolved again (the TUI's HeadMoved).
+        // The caller may pass back the automatic base it got last time:
+        // detecting it costs a dozen git calls, too many for every poll. It
+        // holds only while HEAD is where it was resolved for: after a rebase
+        // or a merge of the base, it's resolved again (the TUI's HeadMoved).
         let given = (a.value("base"), a.value("merge-base"), a.value("head"));
-        let mut unusable_base = None;
-        let base = match given {
+        let known = match given {
             (Some(label), Some(merge_base), Some(was)) if head.as_deref() == Some(was) => {
-                BranchBase {
-                    label: label.to_string(),
-                    merge_base: merge_base.to_string(),
-                }
+                Some((label.to_string(), merge_base.to_string()))
             }
-            _ => {
-                let found = repo.find_base(&cfg.base)?;
-                unusable_base = found.unusable;
-                BranchBase {
-                    label: found.label,
-                    merge_base: found.merge_base,
-                }
-            }
+            _ => None,
         };
-        let st = repo.app_branch_status(&base.merge_base, cfg.show_untracked)?;
+        let found = repo.find_base(branch.as_deref(), &cfg.base, known)?;
+        let st = repo.app_branch_status(&found.merge_base, cfg.show_untracked)?;
         return reply(StatusOut {
             root: &repo.root,
             branch,
             head,
             scope: Scope::Branch,
-            base: Some(base.clone()),
-            unusable_base,
+            base: Some(BranchBase {
+                label: found.label,
+                merge_base: found.merge_base,
+            }),
+            chosen_base: found.chosen,
+            unusable_base: found.unusable,
             sections: vec![SectionOut::of(Section::Flat, &st)],
             editor: &cfg.editor,
             ignored_dirs: &st.ignored_dirs,
@@ -607,6 +605,7 @@ fn status(a: &Args) -> Result<Value> {
         head: st.head.clone(),
         scope: Scope::Worktree,
         base: None,
+        chosen_base: false,
         unusable_base: None,
         sections,
         editor: &cfg.editor,

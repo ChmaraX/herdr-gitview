@@ -985,6 +985,27 @@ fn a_pinned_base_is_resolved_off_the_ui_thread_and_named_by_both_panes() {
     assert!(w.diff_text().contains("from release"), "{}", w.diff_text());
 }
 
+/// A base chosen for the branch that can't be used (deleted since, or
+/// written by hand as a short name): the automatic one, and the footer says
+/// so rather than showing another diff without a word.
+#[test]
+fn branch_scope_says_when_the_chosen_base_cannot_be_used() {
+    let repo = fixture("unusable-base");
+    let dir = repo.dir.clone();
+    common::git(&dir, &["checkout", "-q", "-b", "feature"]);
+    write(&dir, "f.txt", "from feature\n");
+    common::git(&dir, &["add", "."]);
+    common::git(&dir, &["commit", "-q", "-m", "feature work"]);
+    common::git(&dir, &["config", "branch.feature.gitview-base", "parent"]);
+    let mut w = World::with_config(repo, Config::default());
+    w.press("w");
+    assert_eq!(w.list.app.scope, herdr_gitview::git::Scope::Branch);
+    assert_eq!(
+        w.list.app.active_status(),
+        Some("can't compare with parent: using main")
+    );
+}
+
 /// HEAD moving (here: merging the base in) moves the merge-base. Both panes
 /// must follow — diffing against the merge-base resolved before the move
 /// lists the base's own new commits as this branch's changes.

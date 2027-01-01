@@ -13,7 +13,8 @@ export const BASE_ROW = 28;
 const AUTOMATIC = { ref: null, label: "Automatic" };
 
 export class BasePicker {
-  // where: the working tree's {root, on}.
+  // where: the working tree's {root, on}, or {cwd, on}: a folder in it,
+  // when no status said its root.
   constructor(where) {
     this.where = where;
     this.branch = null; // the branch whose base it is (null: detached)
@@ -25,7 +26,8 @@ export class BasePicker {
   }
 
   args(op) {
-    return [op, "--repo", this.where.root, "--root", ...onArgs(this.where.on)];
+    const { root, cwd, on } = this.where;
+    return [op, ...(root ? ["--repo", root, "--root"] : ["--repo", cwd]), ...onArgs(on)];
   }
 
   async load() {
@@ -55,16 +57,20 @@ export class BasePicker {
 
 // ---- what the list does in it (v: the list's view) ---------------------
 
+// Also with no list: "vs base" failed for want of a base to compare with.
 export function openBases(v, cx) {
-  const where = v.work?.where;
-  if (where) v.setMode("bases", cx, { picker: new BasePicker(where) });
+  const where = v.work?.where ?? v.ctx;
+  if (!where?.root && !where?.cwd) return v.flash.set("no folder");
+  v.setMode("bases", cx, { picker: new BasePicker(where) });
 }
 
 export function loadBases(v, cx) {
+  const tv = v.cur; // the tab's gitview it's for (tabs.js)
   const picker = v.picker;
   v.loads.run(cx, "bases", async () => {
     await picker.load();
-    v.reveal(picker.selected, { margin: BASE_ROW });
+    // Left meanwhile (esc): the scroll is another view's.
+    if (tv.picker === picker && tv.mode === "bases") v.within(tv, () => v.reveal(picker.selected, { margin: BASE_ROW }));
   });
 }
 

@@ -556,9 +556,10 @@ export default class GitList extends View {
     });
   }
 
-  // `poll`: a timer's look; in branch scope the base found last time is
-  // passed back (finding it is a dozen git calls), with the HEAD it was
-  // found at: the engine finds it again once HEAD moved. One status load at
+  // `poll`: a timer's look; in branch scope the automatic base found last
+  // time is passed back (finding it is a dozen git calls), with the HEAD it
+  // was found at: the engine finds it again once HEAD moved, and looks up a
+  // chosen one itself every time. One status load at
   // a time (Loads.latest); a newer ask runs after it, and a reply that
   // isn't the newest is dropped.
   // `quiet`: the same repo again (a watch batch, a stamp, a poll): no
@@ -596,7 +597,7 @@ export default class GitList extends View {
       tv.statusAt = started;
       const ctx = tv.ctx;
       const old = tv.work;
-      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key ? old?.where.base : null;
+      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key && !old?.status.chosen_base ? old?.where.base : null;
       const known = base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
       let status;
       try {

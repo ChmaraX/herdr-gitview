@@ -700,7 +700,18 @@ fn a_chosen_base_is_its_branchs_own_until_that_base_is_deleted() {
     commit("api.txt", "two\n");
     common::git(d, &["checkout", "-q", "ui"]);
     let branch = || gv(d, &["status", "--scope", "branch"]);
-    assert_eq!(section(&branch(), "branch"), ["api.txt", "ui.txt"]);
+    let automatic = branch();
+    assert_eq!(section(&automatic, "branch"), ["api.txt", "ui.txt"]);
+    // A poll of a list that still shows the automatic base.
+    let poll = || {
+        let base = &automatic["base"];
+        let mut args = vec!["status", "--scope", "branch"];
+        args.extend(["--base", base["label"].as_str().unwrap()]);
+        args.extend(["--merge-base", base["merge_base"].as_str().unwrap()]);
+        args.extend(["--head", automatic["head"].as_str().unwrap()]);
+        gv(d, &args)
+    };
+    assert_eq!(poll(), automatic);
 
     let choices = gv(d, &["bases"]);
     assert_eq!(choices["branch"], "ui");
@@ -720,6 +731,8 @@ fn a_chosen_base_is_its_branchs_own_until_that_base_is_deleted() {
     let st = branch();
     assert_eq!(st["base"]["label"], "api");
     assert_eq!(section(&st, "branch"), ["ui.txt"]);
+    assert_eq!(st["chosen_base"], true);
+    assert_eq!(poll(), st, "the base passed back isn't the chosen one");
     // Down the stack: api still has its own base.
     common::git(d, &["checkout", "-q", "api"]);
     assert_eq!(branch()["base"]["label"], "main");
@@ -730,6 +743,7 @@ fn a_chosen_base_is_its_branchs_own_until_that_base_is_deleted() {
     let st = branch();
     assert_eq!(st["base"]["label"], "main");
     assert_eq!(st["unusable_base"], "api");
+    assert_eq!(poll()["unusable_base"], "api");
     // Automatic again, asked twice (two lists can).
     gv(d, &["set-base", "--branch", "ui"]);
     gv(d, &["set-base", "--branch", "ui"]);

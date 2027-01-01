@@ -24,7 +24,9 @@ Tell the person first what it does:
 - downloads the prebuilt `herdr-gitview` for this machine from the GitHub
   release, checked against its SHA-256 (macOS and Linux);
 - runs programs (`git`, `hc`, `herdr-app`, an editor) and writes to the repo
-  only when they stage, discard or commit; no network of its own (a space on
+  only when they stage, discard or commit, or choose a base branch (one
+  entry in the repo's git config, which gitview removes by itself once that
+  base can't be used any more); no network of its own (a space on
   another machine is reached through herdr-core);
 - adds the gitview mods, adds `cmd-shift-g` and `cmd-g` where they are free,
   and points the layout's Changes panel at gitview (on one of Herdr's own

@@ -87,6 +87,8 @@ pub struct FoundBase {
     pub label: String,
     /// Its merge-base with HEAD.
     pub merge_base: String,
+    /// The person chose it (else it's the automatic one).
+    pub chosen: bool,
     /// The branch the person chose, when it can't be the base (deleted, or
     /// no commit in common): this is the automatic one instead.
     pub unusable: Option<String>,
@@ -472,16 +474,24 @@ impl Repo {
 
     /// The base ref plus its merge-base with HEAD ([`Repo::find_base`]).
     pub fn resolve_base(&self, cfg_base: &str) -> Result<(String, String)> {
-        let found = self.find_base(cfg_base)?;
+        let found = self.find_base(self.head_branch().as_deref(), cfg_base, None)?;
         Ok((found.label, found.merge_base))
     }
 
     /// Branch scope's base, found in one place for the app and the TUI: the
     /// one chosen for this branch ([`Repo::choose_base`]), else the
-    /// config's, else the detected one.
-    pub fn find_base(&self, cfg_base: &str) -> Result<FoundBase> {
-        let chosen = match self.head_branch() {
-            Some(branch) => self.chosen_base(&branch)?,
+    /// config's, else the detected one. `branch`: the checked-out one.
+    /// `known`: the automatic base (its label and merge-base) found at this
+    /// HEAD before, so it isn't detected again; the chosen one is always
+    /// looked up (it may have been picked, changed or deleted since).
+    pub fn find_base(
+        &self,
+        branch: Option<&str>,
+        cfg_base: &str,
+        known: Option<(String, String)>,
+    ) -> Result<FoundBase> {
+        let chosen = match branch {
+            Some(branch) => self.chosen_base(branch)?,
             None => None,
         };
         let mut unusable = None;
@@ -491,20 +501,28 @@ impl Repo {
                 return Ok(FoundBase {
                     label,
                     merge_base,
+                    chosen: true,
                     unusable,
                 });
             }
             unusable = Some(label);
         }
-        let label = if cfg_base.is_empty() {
-            self.detect_base()
-        } else {
-            cfg_base.to_string()
+        let (label, merge_base) = match known {
+            Some(known) => known,
+            None => {
+                let label = if cfg_base.is_empty() {
+                    self.detect_base()
+                } else {
+                    cfg_base.to_string()
+                };
+                let merge_base = self.merge_base(&label)?;
+                (label, merge_base)
+            }
         };
-        let merge_base = self.merge_base(&label)?;
         Ok(FoundBase {
             label,
             merge_base,
+            chosen: false,
             unusable,
         })
     }
