@@ -19,20 +19,29 @@ export class FileList {
     this.where = where;
     this.selected = null; // {section, path}
     this.collapsed = new Set();
+    this.review = false; // review mode (shared.js reviewOn)
     this.rows = [];
   }
 
   rebuild(tree) {
     this.tree = tree;
-    this.rows = listRows(this.status, { tree, collapsed: this.collapsed });
+    this.rows = listRows(this.status, { tree, collapsed: this.collapsed, review: this.review });
+  }
+
+  setReview(on) {
+    if (on === this.review) return;
+    this.review = on;
+    this.rebuild(this.tree);
   }
 
   // A new status for the same list: the same row, else the same file in its
   // new section (just staged), else (it went) the file now where it was,
-  // else the last one.
+  // else the last one. In review mode a row that left the unstaged files
+  // gives way to the next one to review instead (nextUnstaged).
   update(status, where) {
     const was = this.selected;
     const index = this.selectedIndex();
+    const old = this.status;
     this.status = status;
     this.where = where;
     this.rebuild(this.tree);
@@ -41,7 +50,20 @@ export class FileList {
     const moved = folder ? null : this.rows.find((r) => r.kind === "file" && r.file.path === was.path);
     const wanted = (r) => (folder ? r.kind !== "header" : r.kind === "file");
     const near = this.rows.slice(Math.max(0, index)).find(wanted) ?? this.rows.findLast(wanted);
-    this.select(moved ?? near ?? null);
+    const reviewing = this.review && ["conflicts", "changes"].includes(was.section) && (!moved || moved.section.id === "staged");
+    this.select((reviewing ? this.nextUnstaged(old, was) : null) ?? moved ?? near ?? null);
+  }
+
+  // The unstaged file after the spot `was` in the status `old` (folded
+  // folders' files included), else the one before it; null: none left.
+  // By the files, not the row's index: folder rows go with their last file.
+  nextUnstaged(old, was) {
+    const before = listRows(old, { tree: this.tree, review: this.review });
+    const left = fileOrder(this.status, this.tree, this.review).filter((r) => r.section.id !== "staged");
+    const keys = new Set(left.map((r) => r.key));
+    const at = Math.max(0, before.findIndex((r) => isAt(r, was)));
+    const next = [...before.slice(at), ...before.slice(0, at).reverse()].find((r) => keys.has(r.key)) ?? left[0];
+    return next ? this.findFile(next.file.path, next.section.id) : null;
   }
 
   select(row) {
@@ -156,7 +178,7 @@ export class FileList {
   // The file `delta` files on from the view's (J/K: the order the list
   // shows, folded folders too), or null past the ends.
   stepFile(view, delta) {
-    const order = fileOrder(this.status, this.tree);
+    const order = fileOrder(this.status, this.tree, this.review);
     const at = order.findIndex((r) => r.file.path === view.path && r.section.id === view.section);
     const next = at >= 0 ? order[at + delta] : null;
     return next ? this.findFile(next.file.path, next.section.id) : null;

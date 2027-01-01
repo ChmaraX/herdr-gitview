@@ -53,6 +53,9 @@
 // - "gitview.paneWidth": px: the diff pane's last width (a new one lays out
 //   at it right away).
 // - "gitview.tree": the list shows folders as a tree.
+// - "gitview.review": review mode is on (R in the list; off by default):
+//   the staged files are listed last, staging moves on to the next unstaged
+//   file, and a commit takes only what's staged.
 // - "gitview.vim": the diff pane's vim motions are on (V or its footer's
 //   switch; off by default; vim.js).
 // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
@@ -153,6 +156,9 @@ export function treeMode() {
 export function setTreeMode(on) {
   setShared("gitview.tree", Boolean(on));
 }
+
+export const reviewOn = () => shared("gitview.review") === true;
+export const setReview = (on) => setShared("gitview.review", Boolean(on));
 
 export const vimOn = () => shared("gitview.vim") === true;
 export const setVim = (on) => setShared("gitview.vim", Boolean(on));

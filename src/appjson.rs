@@ -111,12 +111,14 @@
 //!   entirely (index and worktree), and a folder covers both sections. With
 //!   `--section changes`: a partly staged file only loses its worktree
 //!   changes (`git restore -- P`), keeping what's staged.
-//! - `commit --repo DIR [--on M] [--] MESSAGE` → `{ok, all, summary}`: the
-//!   engine decides what goes in, at commit time. Unmerged paths: an error
-//!   (`resolve the merge conflicts first`), nothing changed. Else, anything
-//!   staged: just that. Else everything, staged first: `git add -A`, or
-//!   `git add -u` when `show_untracked` is off (`all: true`). `summary`:
-//!   `<short sha> <subject>`.
+//! - `commit --repo DIR [--staged] [--on M] [--] MESSAGE` → `{ok, all,
+//!   summary}`: the engine decides what goes in, at commit time. Unmerged
+//!   paths: an error (`resolve the merge conflicts first`), nothing changed.
+//!   Else, anything staged: just that. Else, with `--staged`: an error
+//!   (`nothing staged: stage files first`), nothing changed. Else
+//!   everything, staged first: `git add -A`, or `git add -u` when
+//!   `show_untracked` is off (`all: true`). `summary`: `<short sha>
+//!   <subject>`.
 //! - `file --repo DIR --path P [--side S] [--out DIR] [--max-bytes N] [--on
 //!   M] [--unless HASH]` → one side of a file, for the diff pane's preview,
 //!   with a `hash` (32 hex digits; of the kind and the bytes, so the same
@@ -317,7 +319,14 @@ struct Args {
 
 impl Args {
     fn parse(args: &[String]) -> Args {
-        const FLAGS: [&str; 5] = ["cached", "ignore-submodules", "root", "submit", "unfold"];
+        const FLAGS: [&str; 6] = [
+            "cached",
+            "ignore-submodules",
+            "root",
+            "staged",
+            "submit",
+            "unfold",
+        ];
         let mut pairs = Vec::new();
         let mut positional = Vec::new();
         let mut it = args.iter();
@@ -868,7 +877,7 @@ fn discard(a: &Args) -> Result<Value> {
 fn commit(a: &Args) -> Result<Value> {
     let repo = a.repo()?;
     let message = a.positional.first().context("commit: no message")?;
-    let all = repo.commit(message, config().show_untracked)?;
+    let all = repo.commit(message, config().show_untracked, a.flag("staged"))?;
     Ok(json!({ "ok": true, "all": all, "summary": repo.last_commit_summary() }))
 }
 

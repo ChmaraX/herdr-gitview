@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { commitBox, filesHeader, subHeader } from "./chrome.js";
 import { renderRow, rowSize } from "./listview.js";
 import { COMMIT_ROW, commitRow, loadLog, logMove, openCommit, openLog, toggleLogFilter } from "./history.js";
-import { treeMode } from "./shared.js";
+import { reviewOn, treeMode } from "./shared.js";
 import { editorLabel } from "./nvim.js";
 
 // Enter's label: the editor it starts there (nvim, vim, open, …).
@@ -67,7 +67,11 @@ export const MODES = {
     }),
     body: (v, t, focused) => filesBody(v, t, focused, v.work),
     under: (v, t) => (v.scope === "worktree" && v.work
-      ? commitBox(t, v.commitInput, v.typing, v.work.status.sections.some((s) => s.id === "staged"), v.commitRunning(), (cx) => v.commit(cx), v.width < 320)
+      ? commitBox(t, v.commitInput, v.typing, v.work.status.sections.some((s) => s.id === "staged"), v.commitRunning(), (cx) => v.commit(cx), { narrow: v.width < 320, stagedOnly: reviewOn() })
+      : null),
+    // The footer says so while review mode is on.
+    toggle: (v) => (worktree(v) && reviewOn()
+      ? { id: "gitview-review", cap: "R", label: "review", on: true, tooltip: "Review mode on (R or click: off)", onClick: (cx) => v.toggleReview(cx) }
       : null),
     keys: [
       { caps: ["j", "k"], label: "move", on: { j: down, down, k: up, up } },
@@ -79,6 +83,7 @@ export const MODES = {
       { caps: ["l"], label: "history", rank: 6, on: { l: (v, cx) => openLog(v, cx) } },
       { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
       { caps: ["n"], label: "notes", rank: 8, on: { n: back("notes") } },
+      { caps: ["R"], label: "review mode on / off", when: worktree, on: { R: (v, cx) => worktree(v) && v.toggleReview(cx) } },
       { caps: ["w"], label: "uncommitted / vs base", on: { w: (v, cx) => v.toggleScope(cx) } },
       { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
       { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },

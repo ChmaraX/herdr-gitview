@@ -123,6 +123,7 @@ The footer shows the keys that work right now; `?` lists them all.
 | `s` / `u` / `x` | list, diff | Stage, unstage, discard |
 | `c` | list | Write the commit message (`enter` commits, `shift+enter` new line) |
 | `t` | list | Flat or tree |
+| `R` | list | Review mode on or off (below) |
 | `w` | list | Uncommitted or vs the base branch |
 | `l` / `n` | list | History / notes |
 | `J` / `K` | diff | Next / previous file |
@@ -132,6 +133,16 @@ The footer shows the keys that work right now; `?` lists them all.
 | `m` | diff | Diff or Preview |
 | `V` | diff | Vim motions on or off (below) |
 | `?` | list, diff | All keys |
+
+### Review mode (opt-in)
+
+Press `R` in the list to work down the unstaged files and build up the staged
+ones as you approve them (off by default; the choice is kept, and the footer
+says when it's on):
+
+- staged files are listed last, below the ones still to review;
+- after staging, the selection and the diff go to the next unstaged file;
+- commit takes only what's staged, and refuses when nothing is.
 
 ### Vim motions (opt-in)
 
