@@ -56,7 +56,7 @@ const KEYS = [
   { caps: ["j", "k"], label: "move", on: { j: inDiff((v) => v.step(1)), down: inDiff((v) => v.step(1)), k: inDiff((v) => v.step(-1)), up: inDiff((v) => v.step(-1)) } },
   { caps: ["pageup", "pagedown"], label: "a page", on: { pagedown: inDiff((v) => v.step(v.page())), space: inDiff((v) => v.step(v.page())), pageup: inDiff((v) => v.step(-v.page())) } },
   // With vim on, g waits for gg: the card lists VIM_KEYS' gg / G instead.
-  { caps: ["g", "G"], label: "top / bottom", when: () => !vimOn(), on: { g: inDiff((v) => v.line(-Infinity)), home: inDiff((v) => v.line(-Infinity)), G: inDiff((v) => v.line(Infinity)), end: inDiff((v) => v.line(Infinity)) } },
+  { caps: ["g", "G"], label: "top / bottom", when: () => !vimOn(), on: { g: inDiff((v) => v.step(-Infinity)), home: inDiff((v) => v.step(-Infinity)), G: inDiff((v) => v.step(Infinity)), end: inDiff((v) => v.step(Infinity)) } },
   { caps: ["h", "l"], label: "scroll sideways", on: { h: inDiff((v) => v.sideways(-1)), left: inDiff((v) => v.sideways(-1)), l: inDiff((v) => v.sideways(1)), right: inDiff((v) => v.sideways(1)) } },
   { caps: ["s"], label: "stage", rank: 1, on: { s: (v, cx) => v.act("stage", cx) } },
   { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
@@ -394,13 +394,21 @@ export default class GitDiff extends View {
     return this.pairs()?.lineOf[i] ?? i;
   }
 
-  // j/k and pages: by drawn line; side by side the cursor keeps to its half
-  // where the line has it.
+  // The row of a drawn line: side by side the one on the half in use (while
+  // selecting, the half the selection began on), else the only one it has.
+  rowAt(line) {
+    const pair = this.pairs()?.lines[line];
+    if (!pair) return line;
+    const began = this.diff.rows[this.anchor]?.k;
+    const half = began === "del" ? "left" : began === "add" ? "right" : this.side;
+    return half === "left" ? pair.left ?? pair.right : pair.right ?? pair.left;
+  }
+
+  // j/k, pages, top and bottom: by drawn line.
   step(delta) {
     const lines = this.pairs()?.lines;
     if (!lines?.length) return this.line(delta);
-    const { left, right } = lines[Math.min(lines.length - 1, Math.max(0, this.lineNo(this.cursor) + delta))];
-    this.line((this.side === "left" ? left ?? right : right ?? left) - this.cursor);
+    this.line(this.rowAt(Math.min(lines.length - 1, Math.max(0, this.lineNo(this.cursor) + delta))) - this.cursor);
   }
 
   // t, or the header's Unified | Split: the cursor's line stays where it is.
@@ -518,22 +526,27 @@ export default class GitDiff extends View {
     return this.view ? notesKey(this.view.on, this.view.root) : null;
   }
 
+  // The selected rows' indexes, from the first drawn line to the last (side
+  // by side: one half's); null: no selection.
   selection() {
-    return this.anchor === null ? null : [Math.min(this.anchor, this.cursor), Math.max(this.anchor, this.cursor)];
+    if (this.anchor === null) return null;
+    const [a, b] = [this.lineNo(this.anchor), this.lineNo(this.cursor)].sort((x, y) => x - y);
+    return Array.from({ length: b - a + 1 }, (_, i) => this.rowAt(a + i));
   }
 
   annotate() {
     const v = this.view;
     if (!v) return;
     if (this.inPreview()) return this.flash.set("notes work in Diff: m switches");
-    const [a, b] = this.selection() ?? [this.cursor, this.cursor];
-    const range = diffs.noteRange(this.diff, a, b);
+    const selected = this.selection() ?? [this.cursor];
+    const range = diffs.noteRange({ rows: selected.map((i) => this.diff.rows[i]) }, 0, selected.length - 1);
+    const after = selected.at(-1);
     if (!range) return this.flash.set("select some code to note (v or drag)");
     // Where it's written: which revision its lines count (shared.js linesOf).
-    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, ...(v.commit ? { subject: v.subject ?? null } : {}), base: v.base ?? null, ...range, after: b };
+    this.pendingNote = { file: v.path, section: v.section, cached: Boolean(v.cached), commit: v.commit ?? null, ...(v.commit ? { subject: v.subject ?? null } : {}), base: v.base ?? null, ...range, after };
     this.composer.set_value("");
     this.composer.focus();
-    this.pendingReveal = { row: b, margin: diffs.COMPOSER + 8, after: true };
+    this.pendingReveal = { row: after, margin: diffs.COMPOSER + 8, after: true };
   }
 
   // The note on the cursor's line whose card shows here (the first of
@@ -661,7 +674,7 @@ export default class GitDiff extends View {
       // A mouse drag over new-side lines <a> to <b>, for scripts.
       const [a, b] = rest.map(Number).map((n) => this.diff.rows.findIndex((r) => r.n === n));
       if (a < 0 || b < 0) return this.flash.set(`no lines ${rest.join("-")}`);
-      this.down(a, { click_count: 1, modifiers: {} }, cx);
+      this.down(a, { click_count: 1, modifiers: {} }, cx, "right");
       this.over(b, cx);
       this.up(cx);
     } else if (what === "note") {
@@ -686,14 +699,17 @@ export default class GitDiff extends View {
     }
     if (!e.modifiers?.shift) this.anchor = index;
     else if (this.anchor === null) this.anchor = index;
+    this.cursor = this.rowAt(this.lineNo(index)); // a shift-click on the other half: the selection's own
     this.dragging = true;
     this.publishCursor();
     cx.notify();
   }
 
   over(index, cx) {
-    if (!this.dragging || this.cursor === index) return;
-    this.cursor = index;
+    if (!this.dragging) return;
+    const row = this.rowAt(this.lineNo(index));
+    if (this.cursor === row) return;
+    this.cursor = row;
     cx.notify();
   }
 

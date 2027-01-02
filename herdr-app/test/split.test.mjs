@@ -63,6 +63,48 @@ test("t switches the layout for every pane; j / k then move by line, on the side
   assert.equal(splitOn(), false);
 });
 
+test("side by side: a selection is the drawn lines of the half it began on", () => {
+  const v = pane();
+  setSplit(true);
+  v.cursor = 5;
+  v.type("v", "j", "j");
+  assert.deepEqual(v.selection(), [5, 6, 4]); // the last line has only a removed row
+  // From an unchanged line into the added ones: none of the removed ones.
+  v.type("escape");
+  v.cursor = 1;
+  v.type("v", "j", "j");
+  assert.deepEqual(v.selection(), [1, 5, 6]);
+  // Begun on a removed line it keeps to the left.
+  v.type("escape");
+  v.cursor = 2;
+  v.type("v", "j");
+  assert.deepEqual(v.selection(), [2, 3]);
+  setSplit(false);
+  v.cursor = 5;
+  assert.deepEqual(v.selection(), [2, 3, 4, 5]);
+});
+
+test("side by side: a drag over the other half stays on its own", () => {
+  const v = pane();
+  setSplit(true);
+  Object.assign(v, { focusHere() {}, flash: { clear() {} } });
+  const cx = { notify() {} };
+  v.down(2, { click_count: 1, modifiers: {} }, cx, "left");
+  v.over(6, cx);
+  v.up(cx);
+  assert.deepEqual(v.selection(), [2, 3]);
+});
+
+test("side by side: G goes to the last drawn line", () => {
+  const v = pane();
+  setSplit(true);
+  v.diff = { rows: rows.slice(0, 7) }; // ends with more removed than added
+  v.type("G");
+  assert.equal(v.cursor, 4);
+  v.type("g");
+  assert.equal(v.cursor, 0);
+});
+
 test("vim's counts and ctrl-d move by line too", () => {
   const v = pane();
   world.shared["gitview.vim"] = true;

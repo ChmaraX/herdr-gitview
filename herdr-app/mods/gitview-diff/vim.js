@@ -13,8 +13,9 @@
 //   0 $          sideways to the start / end of the lines
 //   y            copy the selection (or the cursor's line), without markers
 //   /text enter  search; n / N next / previous match
-// Rows are the pane's rows (a removed line is a row, a fold is a row): the
-// relative numbers in the gutter are what j/k counts.
+// Rows are the pane's rows (a removed line is a row, a fold is a row; side by
+// side, a drawn line is one): the relative numbers in the gutter are what j/k
+// counts.
 
 import { ROW, holds } from "./diffview.js";
 import { relativeOn, setRelative } from "./shared.js";
@@ -104,8 +105,9 @@ const typed = (e, k) => e.key_char ?? (k === "space" ? " " : k?.length === 1 ? c
 
 // The bundle's key state for one pane. `key(v, e, k, cx)` answers true when
 // it took the key; `v` is the pane (main.js): rows, cursor, line(delta),
-// page(), scroll, display, selection(), inPreview(), ready(), and
-// say(text): a message in the footer for a moment.
+// step(delta), lineNo(row), page(), scroll, display, selection() (row
+// indexes), inPreview(), ready(), and say(text): a message in the footer for
+// a moment.
 export class Vim {
   constructor() {
     this.reset();
@@ -159,13 +161,13 @@ export class Vim {
     switch (ch) {
       case "j": case "down": return v.step(count ?? 1), true;
       case "k": case "up": return v.step(-(count ?? 1)), true;
-      case "G": return count ? this.goLine(v, count) : v.line(Infinity), true;
+      case "G": return count ? this.goLine(v, count) : v.step(Infinity), true;
       case "0": return (v.scroll.left = 0), true;
       case "$": return (v.scroll.left = v.scroll.range()), v.scroll.clampX(), true;
       case "n": case "N": return this.find(v, ch === "n" ? 1 : -1), true;
       case "y": {
-        const [a, b] = v.selection() ?? [v.cursor, v.cursor];
-        const text = yankText(rows, a, b);
+        const selected = (v.selection() ?? [v.cursor]).map((i) => rows[i]);
+        const text = yankText(selected, 0, selected.length - 1);
         if (text) cx.write_to_clipboard(text);
         const lines = text ? text.split("\n").length - 1 : 0;
         v.say(`copied ${lines} line${lines === 1 ? "" : "s"}`);
@@ -181,7 +183,7 @@ export class Vim {
     const first = this.prefix, count = this.count ? Number(this.count) : null;
     this.prefix = null;
     this.count = "";
-    if (first === "g" && ch === "g") return count ? this.goLine(v, count) : v.line(-Infinity), true;
+    if (first === "g" && ch === "g") return count ? this.goLine(v, count) : v.step(-Infinity), true;
     if ((first === "]" || first === "[") && ch === "c") {
       let at = v.cursor;
       for (let i = 0; i < (count ?? 1); i++) {
@@ -222,7 +224,7 @@ export class Vim {
   // has numbers, so nu / nonu have nothing to turn).
   command(v, text) {
     if (/^\d+$/.test(text)) return this.goLine(v, Number(text));
-    if (text === "$") return v.line(Infinity);
+    if (text === "$") return v.step(Infinity);
     const set = /^set?\s+(no)?(rnu|relativenumber)(!)?$/.exec(text);
     if (set) return setRelative(set[3] ? !relativeOn() : !set[1]);
     if (text) v.say(`not a command: ${text}`);

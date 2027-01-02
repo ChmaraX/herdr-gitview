@@ -229,7 +229,7 @@ function placeSpans(spans, columnWidth) {
   return [...placed, h_flex().absolute().left(column * columnWidth).children(flowing)];
 }
 
-// ctx: {t, cursor, relative (relative numbers), selection: [a, b] | null, focused, composer (TextareaState),
+// ctx: {t, cursor, relative (relative numbers), selection: [row indexes] | null, focused, composer (TextareaState),
 // pending (the note being written), columnWidth (px), offsetX (sideways offset px),
 // cursorLine (the cursor's line, side by side), onDown(index, event, cx, side), onMove(index, cx), onDeleteNote(note, cx)}
 export function renderRow(item, ctx) {
@@ -248,7 +248,7 @@ export function renderRow(item, ctx) {
 // line's number.
 function codeRow({ row, index }, ctx, { side = null, line = index }) {
   const { t } = ctx;
-  const selected = ctx.selection && index >= ctx.selection[0] && index <= ctx.selection[1];
+  const selected = Boolean(ctx.selection?.includes(index));
   const cursor = index === ctx.cursor ? cursorTint(t, ctx.focused) : null;
   const offset = ctx.offsetX ?? 0;
   return h_flex()
