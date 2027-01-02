@@ -127,7 +127,7 @@ export const MODES = {
       { caps: ["enter"], label: enterLabel, rank: 3, on: { enter: (v, cx) => v.enter(cx), e: (v, cx) => v.enter(cx) } },
       { caps: ["x"], label: "discard", rank: 4, when: worktree, on: { x: (v, cx) => v.rowAction("discard", null, cx) } },
       { caps: ["c"], label: "commit", rank: 5, when: worktree, on: { c: (v) => worktree(v) && v.commitInput.focus() } },
-      { caps: ["escape"], label: "end search", rank: 0.5, when: (v) => Boolean(v.work?.query), on: {} }, // fileSearchKey
+      { caps: ["escape"], label: "end search", rank: 0.5, when: (v) => Boolean(v.work?.query) && !v.typing, on: {} }, // fileSearchKey (in the commit message, esc leaves it)
       { caps: ["/"], label: "search", rank: 5.5, on: { "/": startFileSearch } },
       { caps: ["l"], label: "history", rank: 6, on: { l: (v, cx) => openLog(v, cx) } },
       { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
