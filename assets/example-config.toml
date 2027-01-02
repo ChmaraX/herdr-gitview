@@ -54,6 +54,7 @@ theme = "dark"
 # diff_top = "home"
 # diff_bottom = "end"
 # toggle_scope = "w"        # worktree <-> branch
+# choose_base = "b"         # the branch "vs base" compares with
 # toggle_cached = "tab"     # unstaged <-> staged diff view
 # stage = "s"
 # discard = "x"

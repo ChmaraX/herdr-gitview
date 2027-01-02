@@ -11,6 +11,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::App;
 use super::app::{ListRow, Modal, Mode};
+use super::bases::{BasePicker, BaseRow, Branches};
 use crate::git::{ChangeKind, CommitInfo, FileEntry, Scope, StageState};
 use crate::keymap::Action;
 use crate::textarea::elide_tail;
@@ -23,6 +24,7 @@ const HELP_ACTIONS: &[(Action, &str)] = &[
     (Action::Bottom, "jump to bottom"),
     (Action::Edit, "open in editor"),
     (Action::ToggleScope, "compare: uncommitted / vs base branch"),
+    (Action::ChooseBase, "choose the base"),
     (Action::Stage, "stage / unstage file or folder"),
     (Action::Unstage, "unstage file or folder"),
     (Action::Discard, "discard changes (file or folder)"),
@@ -99,6 +101,10 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
             None => " commit".to_string(),
         },
         (None, Mode::Notes) => " review notes".to_string(),
+        (None, Mode::Bases) => match app.picker.as_ref().and_then(BasePicker::branch) {
+            Some(branch) => format!(" base branch for {branch}"),
+            None => " base branch".to_string(),
+        },
         // Comparison first, branch second: on a narrow pane the tail is
         // elided, and "which diff is this" outranks "which branch am I on".
         (None, Mode::Files) => {
@@ -145,6 +151,7 @@ fn header_right_spans(app: &App) -> Vec<Span<'static>> {
             dim(),
         )],
         Mode::Notes => vec![Span::styled(format!("{} notes ", app.notes.len()), dim())],
+        Mode::Bases => Vec::new(),
         _ => {
             let adds: u32 = app.entries.iter().filter_map(|e| e.adds).sum();
             let dels: u32 = app.entries.iter().filter_map(|e| e.dels).sum();
@@ -185,7 +192,9 @@ fn render_body(frame: &mut Frame, area: Rect, app: &mut App) {
     if app.rows.is_empty() {
         // An empty list because git failed is not an empty list because the
         // tree is clean; say which.
-        if let Some(err) = &app.load_error {
+        if let Some(err) = &app.load_error
+            && app.mode != Mode::Bases
+        {
             let mid = Rect {
                 x: area.x,
                 y: area.y + area.height / 2,
@@ -207,6 +216,13 @@ fn render_body(frame: &mut Frame, area: Rect, app: &mut App) {
             (Mode::Log, _) => "no commits".to_string(),
             (Mode::CommitFiles, _) => "empty commit".to_string(),
             (Mode::Notes, _) => "no notes".to_string(),
+            (Mode::Bases, _) => match app.picker.as_ref().map(|p| &p.branches) {
+                Some(Branches::Read(_)) => {
+                    "no branch is checked out: nothing to choose a base for".to_string()
+                }
+                Some(Branches::Failed(err)) => err.clone(),
+                Some(Branches::Reading) | None => "reading the branches…".to_string(),
+            },
             (_, Scope::Worktree) => "working tree clean — nothing uncommitted".to_string(),
             (_, Scope::Branch) => format!("no changes vs {}", base_label(app)),
         };
@@ -214,11 +230,12 @@ fn render_body(frame: &mut Frame, area: Rect, app: &mut App) {
             x: area.x,
             y: area.y + area.height / 2,
             width: area.width,
-            height: 1,
+            height: area.height - area.height / 2,
         };
         frame.render_widget(
             Paragraph::new(msg)
                 .alignment(Alignment::Center)
+                .wrap(ratatui::widgets::Wrap { trim: true })
                 .style(dim()),
             mid,
         );
@@ -252,6 +269,10 @@ fn render_body(frame: &mut Frame, area: Rect, app: &mut App) {
             },
             ListRow::Commit(idx) => match app.commits.get(*idx) {
                 Some(c) => commit_row(c, area.width),
+                None => ListItem::new(""),
+            },
+            ListRow::Base(i) => match app.picker.as_ref().and_then(|p| p.row(*i)) {
+                Some(row) => base_row(&row, area.width),
                 None => ListItem::new(""),
             },
             ListRow::NoteFile { name, count } => note_file_row(name, *count, area.width),
@@ -382,6 +403,19 @@ fn commit_row(c: &CommitInfo, width: u16) -> ListItem<'static> {
         Span::raw(subject),
         Span::raw(" ".repeat(pad)),
         Span::styled(date, dim()),
+    ]))
+}
+
+/// One row of the base picker: `<branch>  in use`.
+fn base_row(row: &BaseRow, width: u16) -> ListItem<'static> {
+    let mark = if row.in_use { "in use " } else { "" };
+    let avail = (width as usize).saturating_sub(mark.width() + 2);
+    let label = elide_head(row.label, avail);
+    let pad = avail.saturating_sub(label.width()) + 1;
+    ListItem::new(Line::from(vec![
+        Span::raw(format!(" {label}")),
+        Span::raw(" ".repeat(pad)),
+        Span::styled(mark, Style::new().fg(Color::Green)),
     ]))
 }
 
@@ -524,6 +558,15 @@ fn footer_hints(app: &App, width: usize) -> Line<'static> {
             (sym(app.keys.hint(Action::Quit)), "back"),
             (sym(app.keys.hint(Action::Help)), "help"),
         ],
+        Mode::Bases => {
+            let mut pairs = Vec::new();
+            if !app.rows.is_empty() {
+                pairs.push((sym(app.keys.hint(Action::Edit)), "use it"));
+            }
+            pairs.push((sym(app.keys.hint(Action::Quit)), "back"));
+            pairs.push((sym(app.keys.hint(Action::Help)), "help"));
+            pairs
+        }
         Mode::Files => {
             // Only advertise what is currently possible.
             let has_files = !app.entries.is_empty();
@@ -567,6 +610,9 @@ fn footer_hints(app: &App, width: usize) -> Line<'static> {
                 pairs.push((sym(app.keys.hint(Action::NotesView)), "notes"));
             }
             pairs.push((sym(app.keys.hint(Action::ToggleScope)), &other_scope));
+            if !worktree {
+                pairs.push((sym(app.keys.hint(Action::ChooseBase)), "base"));
+            }
             pairs.push((sym(app.keys.hint(Action::Log)), "log"));
             pairs.push((sym(app.keys.hint(Action::Help)), "help"));
             pairs.push((sym(app.keys.hint(Action::Quit)), "quit"));

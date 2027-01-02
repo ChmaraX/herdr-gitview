@@ -16,7 +16,9 @@ pub enum Action {
     HalfPageUp,
     DiffTop,
     DiffBottom,
-    ToggleScope,  // worktree <-> branch
+    ToggleScope, // worktree <-> branch
+    /// Choose the branch "vs base" compares with.
+    ChooseBase,
     ToggleCached, // unstaged <-> staged diff view (worktree scope)
     Stage,
     Unstage,
@@ -56,6 +58,7 @@ pub const DEFAULT_KEYS: &[(Action, &str, &[&str])] = &[
     (Action::DiffTop, "diff_top", &["home"]),
     (Action::DiffBottom, "diff_bottom", &["end"]),
     (Action::ToggleScope, "toggle_scope", &["w"]),
+    (Action::ChooseBase, "choose_base", &["b"]),
     (Action::ToggleCached, "toggle_cached", &["tab"]),
     (Action::Stage, "stage", &["s"]),
     (Action::Unstage, "unstage", &["u"]),

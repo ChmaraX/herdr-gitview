@@ -3,6 +3,7 @@
 //! threads and the terminal around a `Session`.
 
 pub mod app;
+pub mod bases;
 pub mod rows;
 pub mod session;
 pub mod stage;

@@ -132,8 +132,8 @@ Editing, commits, history diffs, and notes need the second pane, i.e. herdr.
    (asks first), `c` to commit - write the message in nvim, `:wq` commits,
    `:q!` aborts. On a directory row the same keys apply to the whole folder.
 5. **See what your branch did.** `w` switches the file list to "vs the base
-   branch"; `l` then opens the log already filtered to your branch's commits
-   (`w` toggles that filter in the log view too).
+   branch" (`b` chooses which one); `l` then opens the log already filtered
+   to your branch's commits (`w` toggles that filter in the log view too).
 6. **Review for your agent.** Focus the diff pane, `v` + `j`/`k` (or drag) to
    select lines, `a` to annotate - a box opens right under the selection,
    type and `enter`. Notes stay as cards under the code. `p` → pick an agent
@@ -158,18 +158,17 @@ nothing to be cut from, so the usual `origin/HEAD` → `origin/main` →
 
 One case it can get wrong: a branch created *from yours* also has a recent
 divergence point. Branches containing all of your commits are ignored, which
-covers the usual shape, but if the guess is ever wrong, pin it:
+covers the usual shape, but if the guess is ever wrong, press `b` in the file
+list and choose the base: the repo's branches, the one in use marked.
+"Automatic" goes back to the guess. Each branch keeps its own choice, in the
+repo's git config, and the Herdr app uses the same one (a choice made there
+shows here from the next start or commit).
+
+To use one base for every branch without a choice of its own, in every repo,
+pin it:
 
 ```toml
 base = "origin/main"
-```
-
-That is one base for every repo. For a single branch, `b` in the Herdr app's
-list chooses one, kept in the repo's git config; the TUI uses it too, from
-its next start or commit. Without the app:
-
-```sh
-git config branch.my-branch.gitview-base refs/heads/parent-branch
 ```
 
 ## Configuration
@@ -214,7 +213,7 @@ Grammar: `[ctrl+][alt+][shift+]<key>` where `<key>` is a single character or
 `enter`, `esc`, `tab`, `space`, `up`, `down`, `left`, `right`, `pgup`,
 `pgdn`, `home`, `end`. Action names: `down up top bottom edit stage unstage
 discard commit log annotate select send_notes notes_view delete toggle_scope
-refresh help quit half_page_down half_page_up diff_top diff_bottom
+choose_base refresh help quit half_page_down half_page_up diff_top diff_bottom
 scroll_down scroll_up`.
 
 ## Limitations
