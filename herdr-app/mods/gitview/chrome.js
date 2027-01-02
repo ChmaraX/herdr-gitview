@@ -127,10 +127,10 @@ export function subHeader(t, h) {
     .when(Boolean(h.onSend), (e) => e.child(iconButton(t, "gitview-send", "send", "Send to an agent (p)", h.onSend)));
 }
 
-// Diff | Preview, the shown one raised; `onPick(preview, cx)`; `compact`:
-// icons (diff, eye) instead of the words.
-function segmented(t, preview, onPick, compact) {
-  const seg = (label, on, value) =>
+// A switch of a few choices, the shown one raised. `segs`: [{label, icon,
+// on, value}]; `onPick(value, cx)`; `compact`: icons instead of the words.
+function segmented(t, segs, tip, onPick, compact) {
+  const seg = ({ label, icon: name, on, value }) =>
     div()
       .id(`gitview-show-${label.toLowerCase()}`)
       .px(compact ? 4 : 7)
@@ -143,7 +143,8 @@ function segmented(t, preview, onPick, compact) {
       .when(on, (e) => e.bg(t.raised).text_color(t.foreground))
       .when(!on, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => onPick(value, cx));
+      .on_click((_e, cx) => onPick(value, cx))
+      .child(compact ? icon(name, 13, on ? t.foreground : t.muted) : label);
   return h_flex()
     .flex_none()
     .p(1)
@@ -151,15 +152,15 @@ function segmented(t, preview, onPick, compact) {
     .rounded(6)
     .border_1()
     .border_color(t.border)
-    .tooltip("Diff or Preview (m)")
-    .child(seg("Diff", !preview, false).child(compact ? icon("diff", 13, !preview ? t.foreground : t.muted) : "Diff"))
-    .child(seg("Preview", preview, true).child(compact ? icon("eye", 13, preview ? t.foreground : t.muted) : "Preview"));
+    .tooltip(tip)
+    .children(segs.map(seg));
 }
 
 // The diff pane's: the file, its change, the scope tag, Diff | Preview
-// for a file that previews (`rich`: {preview, onPick, compact}), ×. `view` null:
+// for a file that previews (`rich`: {preview, onPick, compact}), Unified | Split
+// (`split`: {on, onPick, compact}), ×. `view` null:
 // "Diff". `onClose` null hides ×.
-export function diffHeader(t, view, { loading, onClose, rich }) {
+export function diffHeader(t, view, { loading, onClose, rich, split }) {
   return bar(t)
     .when(!view, (e) => e.child(div().flex_1().font_semibold().text_color(t.muted).child("Diff")))
     .when(Boolean(view), (e) =>
@@ -169,7 +170,14 @@ export function diffHeader(t, view, { loading, onClose, rich }) {
         .children(lineCounts(t, view.add, view.del))
         .child(pill(t, view.scope)),
     )
-    .when(Boolean(view && rich), (e) => e.child(segmented(t, rich.preview, rich.onPick, rich.compact)))
+    .when(Boolean(view && split), (e) => e.child(segmented(t, [
+      { label: "Unified", icon: "unified", on: !split.on, value: false },
+      { label: "Split", icon: "split", on: split.on, value: true },
+    ], "Unified or side by side (t)", split.onPick, split.compact)))
+    .when(Boolean(view && rich), (e) => e.child(segmented(t, [
+      { label: "Diff", icon: "diff", on: !rich.preview, value: false },
+      { label: "Preview", icon: "eye", on: rich.preview, value: true },
+    ], "Diff or Preview (m)", rich.onPick, rich.compact)))
     .child(spinner(t, loading))
     .when(Boolean(onClose), (e) => e.child(iconButton(t, "gitview-diff-close", "x", "Close the diff", onClose)));
 }

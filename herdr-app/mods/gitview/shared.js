@@ -53,6 +53,8 @@
 // - "gitview.paneWidth": px: the diff pane's last width (a new one lays out
 //   at it right away).
 // - "gitview.tree": the list shows folders as a tree.
+// - "gitview.split": the diff pane draws side by side (`t`, or its header's
+//   Unified | Split; off by default).
 // - "gitview.vim": the diff pane's vim motions are on (V or its footer's
 //   switch; off by default; vim.js).
 // - "gitview.vim.relative": false: the diff pane's gutter shows absolute
@@ -156,6 +158,9 @@ export function setTreeMode(on) {
 
 export const vimOn = () => shared("gitview.vim") === true;
 export const setVim = (on) => setShared("gitview.vim", Boolean(on));
+// The diff pane draws side by side (`t`), for every pane.
+export const splitOn = () => shared("gitview.split") === true;
+export const setSplit = (on) => setShared("gitview.split", Boolean(on));
 export const relativeOn = () => vimOn() && shared("gitview.vim.relative") !== false;
 export const setRelative = (on) => setShared("gitview.vim.relative", Boolean(on));
 

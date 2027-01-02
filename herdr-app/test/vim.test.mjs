@@ -27,6 +27,8 @@ function pane() {
     anchor: null,
     display: rows.map((_, index) => ({ index })),
     scroll: { left: 40, top: 0, height: 54, offsets: rows.map((_, i) => i * 18).concat(rows.length * 18), range: () => 300, clampX() { this.left = Math.min(this.left, 200); }, clamp() { this.top = Math.max(0, this.top); } },
+    step(d) { this.line(d); }, // unified: a line is a row
+    lineNo: (i) => i,
     line(d) { this.cursor = Math.max(0, Math.min(rows.length - 1, this.cursor + d)); },
     page: () => 4,
     selection() { return this.anchor === null ? null : [Math.min(this.anchor, this.cursor), Math.max(this.anchor, this.cursor)]; },
