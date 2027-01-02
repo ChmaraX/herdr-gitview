@@ -24,6 +24,7 @@ use herdr_gitview::ipc::Conn;
 use herdr_gitview::keymap::{Keymap, parse_key};
 use herdr_gitview::list;
 use herdr_gitview::list::app::Mode;
+use herdr_gitview::list::bases::Branches;
 use herdr_gitview::preview;
 use herdr_gitview::preview::app::State;
 
@@ -131,8 +132,8 @@ impl World {
     }
 
     /// Drain both event channels + run both ticks until nothing moves for a
-    /// quiet window (worker threads deliver asynchronously) and no base is
-    /// being resolved, with a deadline.
+    /// quiet window (worker threads deliver asynchronously), no base is
+    /// being resolved and no branches are being read, with a deadline.
     fn pump(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut quiet_since = Instant::now();
@@ -149,7 +150,9 @@ impl World {
             self.list.tick();
             self.preview.tick();
 
-            if moved || self.list.app.base_job != list::app::BaseJob::Idle {
+            let picker = self.list.app.picker.as_ref();
+            let reading = picker.is_some_and(|p| matches!(p.branches, Branches::Reading));
+            if moved || reading || self.list.app.base_job != list::app::BaseJob::Idle {
                 quiet_since = Instant::now();
             } else if quiet_since.elapsed() > QUIET {
                 return; // quiescent
