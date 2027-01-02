@@ -60,8 +60,9 @@
 //!   ignored_dirs, ignore_submodules}`; `head` is
 //!   HEAD's sha (`null` before the first commit); branch scope adds `base:
 //!   {label, merge_base}` and has one section (`id: "branch"`). Worktree
-//!   sections: `conflicts`, `staged`, `changes` (empty ones left out). In
-//!   branch scope the base is the one chosen for the branch (`set-base`;
+//!   sections, in the order the app lists them: `conflicts`, `changes`,
+//!   `staged` (empty ones left out).
+//!   In branch scope the base is the one chosen for the branch (`set-base`;
 //!   then `chosen_base: true`), looked up every time, else the automatic
 //!   one: the config's `base`, else the detected one.
 //!   `--base`/`--merge-base`/`--head` (what the last reply said, when its
@@ -594,7 +595,7 @@ fn status(a: &Args) -> Result<Value> {
         });
     }
     let st = repo.app_worktree_status(cfg.show_untracked, a.flag("ignore-submodules"))?;
-    let sections = [Section::Conflicts, Section::Staged, Section::Changes]
+    let sections = [Section::Conflicts, Section::Changes, Section::Staged]
         .into_iter()
         .map(|s| SectionOut::of(s, &st))
         .filter(|s| !s.files.is_empty())

@@ -2,7 +2,7 @@
 
 Review what your agents changed, stage it and commit it, without leaving
 Herdr. gitview takes over the Changes panel: it lists the repo's changed
-files (staged, unstaged, conflicts; flat or as a tree), and a click opens
+files (conflicts, unstaged, staged; flat or as a tree), and a click opens
 the file's diff in a full-height pane beside it. Stage, unstage and discard
 with a key or a button, commit from the panel, write review notes on lines
 and send them to an agent, and press Enter to edit the file in nvim.
@@ -42,9 +42,9 @@ of it out and brings back the stock Changes panel.
   `N notes` pill, a bordered `N files` pill with the `+A −D` totals, a
   spinner place that never moves anything, and from 340px wide tree/flat
   and history buttons.
-- **The list**: section headers (Merge conflicts, Staged, Changes) with a
-  count chip; 28px file rows with the status letter (M `blocked`, A/U
-  `ansi2`, D `ansi1`, R `ansi4`), the folder in `dim`, the name, `+adds`
+- **The list**: section headers (Merge conflicts, Changes, Staged, in that
+  order) with a count chip; 28px file rows with the status letter (M
+  `blocked`, A/U `ansi2`, D `ansi1`, R `ansi4`), the folder in `dim`, the name, `+adds`
   `ansi2` and `−dels` `ansi1`. Hover `hover`, selected `selected`. On the
   hovered or selected row the counts give way to `+`, `−` and `↺` buttons; a
   hovered section header shows them for all its files. Tree mode adds folder
@@ -136,6 +136,11 @@ of it out and brings back the stock Changes panel.
     unsaved changes — stays open" when not; an editor gitview can't ask
     (vim) stays, and its diff comes when it quits;
   - in cmd-g's tab the diff stays, and the editor opens beside it.
+- **Stage** from the list or the diff pane goes on: the selection and the
+  diff move to the next unstaged file, else the one before. With none left
+  the file stays selected, in Staged (after a folder: the first staged row).
+  A `+` on another row than the selected (or shown) file leaves both where
+  they are.
 - **Discard** asks first. From Changes it keeps a partly staged file's staged
   part.
 - **Commit** commits what's staged, else everything (`git add -A`); with
@@ -265,9 +270,9 @@ of it out and brings back the stock Changes panel.
   another tab shows its own gitview as left, or no panel; a click opens one diff
   pane beside the panel, and j/k, clicks and J/K reuse it, each move showing
   its diff.
-- `s`/`u`/`x` and the buttons change exactly what git says; discard asks
-  first; the commit row commits the staged files, or everything with none
-  staged, and refuses with conflicts.
+- `s`/`u`/`x` and the buttons change exactly what git says; `s` goes on to
+  the next unstaged file; discard asks first; the commit row commits the
+  staged files, or everything with none staged, and refuses with conflicts.
 - History lists commits and a commit's files; notes show as cards and reach
   an agent's input without the clipboard.
 - Enter opens the editor at the line; with herdr-nvim, `:q` brings the diff

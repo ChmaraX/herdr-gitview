@@ -29,9 +29,9 @@ line you're on. You never leave Herdr.
   click opens the file's diff in a full-height pane right beside it. Moving
   through the list, the diff follows. Each tab keeps its own gitview (its
   repo, view and selection), as herdr-nvim's Files keeps its own tree.
-- **Grouped changes** - conflicts, staged, and unstaged changes in separate
-  sections, flat or as a folder tree, with `+ added −deleted` counts per file
-  and in total.
+- **Grouped changes** - conflicts, then unstaged changes, then staged files
+  in separate sections, flat or as a folder tree, with `+ added −deleted`
+  counts per file and in total.
 - **Stage, discard, commit inline** - `s`/`u`/`x` or the `+` `−` `↺` buttons
   on a file, a folder or a whole section; discards confirm first. Write the
   commit message right in the panel (`shift+enter` for more lines) and
@@ -103,8 +103,9 @@ window to "add the mod at github.com/ChmaraX/herdr-gitview".
    beside the panel and follows your selection.
 3. **Edit.** `Enter` turns the diff pane into nvim at the line. `:q`, and
    you're back on the diff.
-4. **Stage & commit.** `s` to stage (the file moves up), `x` to discard (asks
-   first), `c` to write the commit message, `enter` to commit.
+4. **Stage & commit.** `s` to stage (the file moves down to the staged ones,
+   and the next unstaged file's diff shows), `x` to discard (asks first), `c`
+   to write the commit message, `enter` to commit.
 5. **See what your branch did.** `w` switches to "vs the base branch"; `l`
    opens the log filtered to your branch's commits.
 6. **Review for your agent.** In the diff, drag over lines (or `v` +
