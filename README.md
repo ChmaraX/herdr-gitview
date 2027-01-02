@@ -132,6 +132,8 @@ The footer shows the keys that work right now; `?` lists them all.
 | `e`, `d` | diff | On a note's lines: edit it, delete it |
 | `p` | list, diff | Send the notes to an agent |
 | `m` | diff | Diff or Preview |
+| `t` | diff | Unified or side by side |
+| `=` | diff | Unfold the unchanged lines, or fold them again |
 | `V` | diff | Vim motions on or off (below) |
 | `?` | list, diff | All keys |
 

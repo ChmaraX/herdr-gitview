@@ -18,20 +18,65 @@ export const lineOn = (row, note) => (note.side === "old" ? row.o : row.n);
 // Diff rows, note cards and the composer in display order. A card follows
 // the last row of its range on its saved side (new for legacy notes).
 // Whole-file notes go first; the composer follows the selection's last
-// row; a cut diff ends with {cut: rows}.
-export function displayRows(diff, notes, composerAfter) {
+// row; a cut diff ends with {cut: rows}. `pairs` (pairRows): side by side,
+// an item is a line of it, {left, right: {row, index} | null, line}.
+export function displayRows(diff, notes, composerAfter, pairs = null) {
   const out = [];
   const pending = notes.filter((n) => n.end > 0);
   for (const n of notes.filter((n) => n.end === 0)) out.push({ note: n });
-  diff.rows.forEach((row, i) => {
-    out.push({ row, index: i });
-    for (const n of pending.filter((n) => n.end === lineOn(row, n))) out.push({ note: n });
+  const under = (i) => {
+    for (const n of pending.filter((n) => n.end === lineOn(diff.rows[i], n))) out.push({ note: n });
     if (i === composerAfter) out.push({ composer: true });
-  });
+  };
+  const at = (i) => (i === null ? null : { row: diff.rows[i], index: i });
+  if (!pairs) {
+    diff.rows.forEach((row, i) => {
+      out.push({ row, index: i });
+      under(i);
+    });
+  } else {
+    pairs.lines.forEach(({ left, right }, line) => {
+      out.push(left === right && diff.rows[left].k === "fold" ? { ...at(left), line } : { left: at(left), right: at(right), line });
+      for (const i of new Set([left, right])) if (i !== null) under(i);
+    });
+  }
   // The engine sends 5 000 rows at most: say where it stopped.
   if (diff.truncated) out.push({ cut: diff.rows.length });
   return out;
 }
+
+// The rows as lines of two sides: {lines: [{left, right}] (row indexes, or
+// null), lineOf: [each row's line]}. A change's removed lines face its added
+// ones in order; an unchanged row or a fold is on both sides.
+// paired by order, not likeness, so a line added on top of a
+// rewritten block shifts its pairs; match by similarity if that reads badly.
+export function pairRows(rows) {
+  const lines = [];
+  const lineOf = new Array(rows.length);
+  let del = [], add = [];
+  const put = (left, right) => {
+    for (const i of [left, right]) if (i !== null) lineOf[i] = lines.length;
+    lines.push({ left, right });
+  };
+  const flush = () => {
+    for (let i = 0; i < Math.max(del.length, add.length); i++) put(del[i] ?? null, add[i] ?? null);
+    del = [];
+    add = [];
+  };
+  rows.forEach((row, i) => {
+    if (row.k === "add") add.push(i);
+    else {
+      if (row.k !== "del" || add.length) flush();
+      if (row.k === "del") del.push(i);
+      else put(i, i);
+    }
+  });
+  flush();
+  return { lines, lineOf };
+}
+
+// Whether a display item shows row i.
+export const holds = (item, i) => item.index === i || item.left?.index === i || item.right?.index === i;
 
 export function rowSize(item) {
   if (item.composer) return COMPOSER;
@@ -184,24 +229,34 @@ function placeSpans(spans, columnWidth) {
   return [...placed, h_flex().absolute().left(column * columnWidth).children(flowing)];
 }
 
-// ctx: {t, cursor, relative (relative numbers), selection: [a, b] | null, focused, composer (TextareaState),
+// ctx: {t, cursor, relative (relative numbers), selection: [row indexes] | null, focused, composer (TextareaState),
 // pending (the note being written), columnWidth (px), offsetX (sideways offset px),
-// onDown(index, event, cx), onMove(index, cx), onDeleteNote(note, cx)}
+// cursorLine (the cursor's line, side by side), onDown(index, event, cx, side), onMove(index, cx), onDeleteNote(note, cx)}
 export function renderRow(item, ctx) {
   const { t } = ctx;
   if (item.note) return noteCard(item.note, ctx);
   if (item.composer) return composer(ctx);
   if (item.cut) return div().h(ROW).flex_none().px(14).text_color(t.dim).child(`diff cut at ${String(item.cut).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} lines`);
-  const { row, index } = item;
-  const selected = ctx.selection && index >= ctx.selection[0] && index <= ctx.selection[1];
+  if (item.index === undefined) {
+    const half = (at, side) => (at ? codeRow(at, ctx, { side, line: item.line }) : div().flex_1().min_w(0).h_full().bg(`${String(t.foreground).slice(0, 7)}0a`));
+    return h_flex().w_full().h(ROW).flex_none().child(half(item.left, "left")).child(div().w(1).h_full().flex_none().bg(t.border)).child(half(item.right, "right"));
+  }
+  return codeRow(item, ctx, { line: item.line });
+}
+
+// One row of the diff; `side`: a half of a side by side line, `line`: that
+// line's number.
+function codeRow({ row, index }, ctx, { side = null, line = index }) {
+  const { t } = ctx;
+  const selected = Boolean(ctx.selection?.includes(index));
   const cursor = index === ctx.cursor ? cursorTint(t, ctx.focused) : null;
   const offset = ctx.offsetX ?? 0;
   return h_flex()
-    .id(`d${index}`)
+    .id(`d${index}${side ?? ""}`)
     .relative()
-    .w_full()
     .h(ROW)
-    .flex_none()
+    .when(!side, (e) => e.w_full().flex_none())
+    .when(Boolean(side), (e) => e.flex_1().min_w(0))
     .overflow_hidden()
     .when(row.k === "fold", (e) => e.cursor_pointer())
     .when(Boolean(row.bg), (e) => e.bg(color(row.bg, t)))
@@ -215,7 +270,7 @@ export function renderRow(item, ctx) {
       e
         .child(div().absolute().inset_0().bg(cursor))
         .child(div().absolute().top_0().bottom_0().left_0().w(2).bg(ctx.focused ? t.accent : t.dim)))
-    .on_mouse_down("left", (e, cx) => ctx.onDown(index, e, cx))
+    .on_mouse_down("left", (e, cx) => ctx.onDown(index, e, cx, side))
     .on_mouse_move((_e, cx) => ctx.onMove(index, cx))
     // The text sits in a layer pushed left by the sideways offset, so the
     // tail of a line wider than the pane comes into view; the row clips it.
@@ -231,7 +286,9 @@ export function renderRow(item, ctx) {
         .items_center()
         .children(
           placeSpans(row.s.map(([text, fg, bg]) => {
-            if (fg === "@gutter" && ctx.relative) [text, fg] = relativeGutter(text, index, ctx.cursor);
+            // An unchanged row's gutter is its new number: the left half's is the old one.
+            if (fg === "@gutter" && side === "left") text = `${String(row.o).padStart(text.length - 1)} `;
+            if (fg === "@gutter" && ctx.relative) [text, fg] = relativeGutter(text, line, ctx.cursorLine ?? ctx.cursor);
             // A span tinted like its row is painted once: twice would stack the
             // translucent tint (darker boxes behind the text).
             const own = Boolean(bg) && !selected && bg !== row.bg;
@@ -315,19 +372,22 @@ function composer(ctx) {
 }
 
 // Anchor on the new side when present; deletion-only selections use the
-// old side. Never mix the two coordinate systems in one range.
+// old side, and so do removed lines selected on the old half (`oldHalf`,
+// side by side). Never mix the two coordinate systems in one range.
 // Include the TUI's snippet (marker + text, at most 40 lines).
-export function noteRange(diff, a, b) {
+export function noteRange(diff, a, b, oldHalf = false) {
   const nums = { new: [], old: [] };
+  let removed = false;
   let snippet = "";
   for (let i = a; i <= b; i++) {
     const r = diff.rows[i];
     if (!r || r.k === "fold") continue;
+    if (r.k === "del") removed = true;
     if (r.n > 0) nums.new.push(r.n);
     if (r.o > 0) nums.old.push(r.o);
     if (r.m && snippet.split("\n").length <= 40) snippet += `${r.m}\n`;
   }
-  const side = nums.new.length ? "new" : "old";
+  const side = nums.new.length && !(oldHalf && removed) ? "new" : "old";
   const real = nums[side];
   if (!real.length) return null;
   return { side, start: Math.min(...real), end: Math.max(...real), snippet };

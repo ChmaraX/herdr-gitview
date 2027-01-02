@@ -68,6 +68,11 @@ of it out and brings back the stock Changes panel.
   with a 2px bar; colors too dim on a tint are lifted to 3.5 contrast.
   Notes show as cards under their lines. A diff longer than 5,000 lines
   ends with "diff cut at 5,000 lines".
+- **Side by side**: a `Unified | Split` switch in the header (`t`; shared
+  `gitview.split`, for every pane): the old lines left, the new ones right,
+  a change's removed lines facing its added ones in order, a faint filler
+  where a side has none. `j`/`k` move by drawn line and keep to the half in
+  use (right, until a click on the left).
 - **Preview**, for markdown, images, SVG and HTML: a `Diff | Preview`
   toggle in the header; markdown rendered, an image fitted, a changed image
   before | after side by side.
@@ -116,7 +121,8 @@ of it out and brings back the stock Changes panel.
   the cursor; `v` or a drag selects; `a` writes a note on the selection; on
   a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the
   shown file; `J`/`K` the next or previous file (the list follows); `m` Diff
-  or Preview; `enter` the editor at the cursor's line; `esc` clears the
+  or Preview; `t` unified or side by side; `=` unfolds
+  the unchanged lines or folds them again; `enter` the editor at the cursor's line; `esc` clears the
   selection.
 - **Vim motions** (opt-in, `vim.js`): `V` or a `[V] vim off/on` switch in
   the diff pane's footer (shared `gitview.vim`, off by default) adds counts (`5j`), `gg`,
