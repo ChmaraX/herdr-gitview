@@ -116,7 +116,7 @@ of it out and brings back the stock Changes panel.
   `g`/`G` first and last; `r` refresh; `/` search; `?` all keys. Chords with
   cmd, ctrl or alt are left to the app.
 - **Search** (`/`, `search.js`): in the changed files and a commit's files
-  (by path) and in the history (by subject, author, sha and refs; the newest
+  (by path) and in the history (by subject, author, refs and the sha's start; the newest
   5,000 commits). It filters as you type: every word must match, in any
   case. `enter` keeps the filter and gives the keys back (in the files it
   shows the found one), the up and down arrows move while typing, `esc`

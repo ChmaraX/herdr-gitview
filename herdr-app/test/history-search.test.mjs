@@ -50,6 +50,14 @@ test("author, sha and refs match too", () => {
   }
 });
 
+test("a sha matches from its start only, also next to other words", () => {
+  for (const [q, want] of [["111", 0], ["CCC1", 1], ["ccc1 readme", 1], ["ccc1 bob", 0]]) {
+    const v = view();
+    v.type("/", ...[...q].map((k) => (k === " " ? "space" : k)));
+    assert.equal(v.subjects().length, want, q);
+  }
+});
+
 test("while typing, the view's keys are text (j, l, ?, w)", () => {
   const v = view();
   v.type("/", "j", "l", "?", "w");

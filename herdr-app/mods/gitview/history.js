@@ -31,13 +31,13 @@ export class History {
   }
 
   // The commits the view shows: all, or the ones the search finds in the
-  // subject, author, sha or refs, in any case.
+  // subject, author, refs or the start of the sha, in any case.
   shown() {
     if (!this.query.trim()) return this.commits;
     const hit = this.found;
     if (hit?.commits === this.commits && hit.query === this.query) return hit.list;
     const matches = matcher(this.query);
-    const list = this.commits.filter((c) => matches([c.subject, c.author, c.sha, ...(c.refs ?? [])].join("\n")));
+    const list = this.commits.filter((c) => matches([c.subject, c.author, ...(c.refs ?? [])].join("\n"), c.sha));
     this.found = { commits: this.commits, query: this.query, list };
     return list;
   }

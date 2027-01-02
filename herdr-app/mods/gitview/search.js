@@ -5,12 +5,13 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
-// A test for `query`: every word of it is in the text, in any case.
+// A test for `query`: every word of it is in the text, or starts the sha (a
+// commit's: "59" is somewhere in many), in any case.
 export function matcher(query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return (text) => {
+  return (text, sha = "") => {
     const low = text.toLowerCase();
-    return words.every((w) => low.includes(w));
+    return words.every((w) => low.includes(w) || sha.startsWith(w));
   };
 }
 
