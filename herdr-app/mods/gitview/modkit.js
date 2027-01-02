@@ -249,8 +249,12 @@ export class Flash {
   }
 }
 
+// git's built-in fsmonitor (core.fsmonitor=true) writes a cookie file here on
+// every `git status`, a submodule's in its own git dir: a refresh's own trace.
+const FSMONITOR = /^\.git\/(modules\/.+\/)?fsmonitor--daemon(\/|$)/;
+
 // A watch batch's paths that can change what gitview shows: repo-relative,
-// without git's object, log and lock writes or anything under the repo's
+// without git's object, log, lock and fsmonitor writes or anything under the repo's
 // ignored folders (macOS watches those too: a build's output); "all" when
 // the batch names the root itself (the app's "refresh everything") or has
 // more than 50. On Windows the root (git's `C:/x`) and the batch's paths
@@ -266,7 +270,7 @@ export function batchPaths(root, batch) {
     if (p === r || p === base) return "all";
     if (!p.startsWith(base)) continue;
     const rel = c.slice(base.length);
-    if (rel.startsWith(".git/objects/") || rel.startsWith(".git/logs/") || rel.endsWith(".lock")) continue;
+    if (rel.startsWith(".git/objects/") || rel.startsWith(".git/logs/") || rel.endsWith(".lock") || FSMONITOR.test(rel)) continue;
     if (ignored.some((d) => rel.startsWith(d))) continue;
     out.push(rel);
   }

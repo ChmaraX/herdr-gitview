@@ -30,6 +30,14 @@ test("watch batches: git's own churn and ignored folders don't count; the repo i
   assert.deepEqual(batchPaths("/r", ["/r/.git/logs/HEAD"]), []);
 });
 
+test("watch batches: fsmonitor's cookies (each git status writes one) don't count, a submodule's neither", () => {
+  reset();
+  const cookies = ["/r/.git/fsmonitor--daemon/cookies/20744-347", "/r/.git/fsmonitor--daemon/cookies", "/r/.git/modules/libs/a/fsmonitor--daemon/cookies/7-1"];
+  assert.deepEqual(batchPaths("/r", cookies), []);
+  const real = [".git/refs/heads/fsmonitor--daemon/x", ".git/modules/libs/a/HEAD", "fsmonitor--daemon/a.rs"];
+  assert.deepEqual(batchPaths("/r", [...cookies, ...real.map((p) => `/r/${p}`)]), real);
+});
+
 test("watch batches on Windows: the app's \\\\?\\C:\\… paths are the repo git names C:/…, case aside", () => {
   reset({ platform: "windows" });
   world.shared["gitview.ignored"] = { ":C:/Users/me/r": ["target/"] };
