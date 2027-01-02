@@ -16,6 +16,8 @@
 //!   files the list hides, or takes unstaged changes while something is
 //!   staged;
 //! - a branch base passed back by the caller kept after HEAD moved;
+//! - a chosen base ignored, used for another branch of the stack, or, once
+//!   its branch is deleted, an error instead of the automatic one;
 //! - a diff of a path outside the repo (absolute, `..`) shown, where
 //!   `json file` refuses it; or a path inside refused (a subfolder, an
 //!   untracked file, `./`, a name with a newline);
@@ -696,6 +698,78 @@ fn a_branch_base_passed_back_is_resolved_again_once_head_moved() {
     assert_eq!(moved["base"]["merge_base"], main.trim(), "resolved again");
     assert_eq!(section(&moved, "branch"), ["mine.txt"]);
     assert_ne!(moved["head"], head.as_str());
+}
+
+#[test]
+fn a_chosen_base_is_its_branchs_own_until_that_base_is_deleted() {
+    let repo = fixture("json-choose-base");
+    let d = &repo.dir;
+    let commit = |file: &str, body: &str| {
+        write(d, file, body);
+        common::git(d, &["add", "."]);
+        common::git(d, &["commit", "-q", "-m", file]);
+    };
+    // main <- api <- ui, and api moved on after ui was cut from it: no
+    // longer an ancestor, so the detected base is main.
+    common::git(d, &["checkout", "-q", "-b", "api"]);
+    commit("api.txt", "one\n");
+    common::git(d, &["checkout", "-q", "-b", "ui"]);
+    commit("ui.txt", "ui\n");
+    common::git(d, &["checkout", "-q", "api"]);
+    commit("api.txt", "two\n");
+    common::git(d, &["checkout", "-q", "ui"]);
+    let branch = || gv(d, &["status", "--scope", "branch"]);
+    let automatic = branch();
+    assert_eq!(section(&automatic, "branch"), ["api.txt", "ui.txt"]);
+    // A poll of a list that still shows the automatic base.
+    let poll = || {
+        let base = &automatic["base"];
+        let mut args = vec!["status", "--scope", "branch"];
+        args.extend(["--base", base["label"].as_str().unwrap()]);
+        args.extend(["--merge-base", base["merge_base"].as_str().unwrap()]);
+        args.extend(["--head", automatic["head"].as_str().unwrap()]);
+        gv(d, &args)
+    };
+    assert_eq!(poll(), automatic);
+
+    let choices = gv(d, &["bases"]);
+    assert_eq!(choices["branch"], "ui");
+    assert_eq!(choices["chosen"], Value::Null);
+    let mut labels: Vec<&str> = choices["bases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["label"].as_str().unwrap())
+        .collect();
+    labels.sort();
+    assert_eq!(labels, ["api", "main"], "every branch but its own");
+
+    let api = "refs/heads/api";
+    gv(d, &["set-base", "--branch", "ui", "--base", api]);
+    assert_eq!(gv(d, &["bases"])["chosen"], api);
+    let st = branch();
+    assert_eq!(st["base"]["label"], "api");
+    assert_eq!(section(&st, "branch"), ["ui.txt"]);
+    assert_eq!(st["chosen_base"], true);
+    assert_eq!(poll(), st, "the base passed back isn't the chosen one");
+    // Down the stack: api still has its own base.
+    common::git(d, &["checkout", "-q", "api"]);
+    assert_eq!(branch()["base"]["label"], "main");
+    common::git(d, &["checkout", "-q", "ui"]);
+
+    // Its PR merged and the branch deleted: the automatic base, and why.
+    common::git(d, &["branch", "-q", "-D", "api"]);
+    let st = branch();
+    assert_eq!(st["base"]["label"], "main");
+    assert_eq!(st["unusable_base"], "api");
+    assert_eq!(poll()["unusable_base"], "api");
+    // Automatic again, asked twice (two lists can).
+    gv(d, &["set-base", "--branch", "ui"]);
+    gv(d, &["set-base", "--branch", "ui"]);
+    assert_eq!(branch()["unusable_base"], Value::Null);
+
+    let err = gv_err(d, &["set-base", "--branch", "ui", "--base", "--unset"]);
+    assert_eq!(err, "--unset is not a branch");
 }
 
 #[test]

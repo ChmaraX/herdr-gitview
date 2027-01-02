@@ -5,7 +5,7 @@
 // mode?" everywhere; only the list's setMode() changes the mode, and it
 // runs the entry's `enter(v, cx, how)`.
 //   files: the changed files · commit: one commit's files (from history)
-//   log: the history · notes: the review notes
+//   log: the history · bases: the base picker · notes: the review notes
 
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -13,6 +13,7 @@ import { commitBox, filesHeader, subHeader } from "./chrome.js";
 import { renderRow, rowSize } from "./listview.js";
 import { COMMIT_ROW, commitRow, endSearch, loadLog, logMove, logSearchKey, openCommit, openLog, startSearch, toggleLogFilter } from "./history.js";
 import { searchBar, searchKey } from "./search.js";
+import { BASE_ROW, baseMove, baseRow, loadBases, openBases, pickBase } from "./basepicker.js";
 import { treeMode } from "./shared.js";
 import { editorLabel } from "./nvim.js";
 
@@ -135,6 +136,7 @@ export const MODES = {
       { caps: ["t"], label: "tree", rank: 7, on: { t: (v, cx) => v.toggleTree(cx) } },
       { caps: ["n"], label: "notes", rank: 8, on: { n: back("notes") } },
       { caps: ["w"], label: "uncommitted / vs base", on: { w: (v, cx) => v.toggleScope(cx) } },
+      { caps: ["b"], label: "choose the base branch", on: { b: (v, cx) => openBases(v, cx) } },
       { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
       { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },
     ],
@@ -204,6 +206,34 @@ export const MODES = {
       { caps: ["/"], label: "search", rank: 2, on: { "/": (v, cx) => startSearch(v, cx) } },
       { caps: ["w"], label: "branch / all", rank: 3, on: { w: (v, cx) => toggleLogFilter(v, cx) } },
       { caps: ["escape"], label: (v) => (v.history?.query ? "end search" : "back"), rank: 4, on: { escape: (v, cx) => (v.history.query ? endSearch(v) : v.setMode("files", cx)), h: back("files"), left: back("files"), l: back("files") } },
+    ],
+  },
+  bases: {
+    title: "Base branch",
+    list: () => null,
+    // `picker`: a fresh one (`b`).
+    enter: (v, cx, { picker } = {}) => {
+      if (!picker) return;
+      v.picker = picker;
+      loadBases(v, cx);
+    },
+    header: (v, t) => subHeader(t, {
+      title: "Base branch",
+      detail: v.picker.branch ? `for ${v.picker.branch}` : "",
+      loading: v.loads.shown(),
+      onBack: (cx) => { v.setMode("files", cx); cx.notify(); },
+    }),
+    body: (v, t, focused) => {
+      const { rows, selected, chosen, loading, error } = v.picker;
+      if (!rows.length) return empty(t, loading ? (v.loads.shown() ? "Loading branches…" : "") : error ?? "No branch is checked out: nothing to choose a base for");
+      v.scroll.measure(padded(rows.map(() => BASE_ROW)));
+      const ctx = { t, selected, chosen, focused, onClick: (i, cx) => { v.focusHere(cx); v.picker.selected = i; pickBase(v, i, cx); cx.notify(); } };
+      return v.scroll.view(t, (i) => (i === 0 || i > rows.length ? div().h(6) : baseRow(rows[i - 1], i - 1, ctx)));
+    },
+    keys: [
+      { caps: ["j", "k"], label: "move", on: { j: (v) => baseMove(v, 1), down: (v) => baseMove(v, 1), k: (v) => baseMove(v, -1), up: (v) => baseMove(v, -1) } },
+      { caps: ["enter"], label: "compare with it", rank: 1, on: { enter: (v, cx) => pickBase(v, v.picker.selected, cx) } },
+      { caps: ["escape"], label: "back", rank: 2, on: { escape: back("files"), h: back("files"), left: back("files"), b: back("files") } },
     ],
   },
   notes: {

@@ -8,7 +8,7 @@
 // only through shared state (shared.js).
 //
 // Views (modes.js): the changed files (flat or as a tree, `t`), the history
-// (`l`) and a commit's files, the notes (`n`). Herdr-gitview's engine does
+// (`l`) and a commit's files, the base picker (`b`), the notes (`n`). Herdr-gitview's engine does
 // the git (`herdr-gitview json …`, `--on <machine>` for a remote space).
 // Commands: `gitview.key:<key>`, `gitview.file:<path>`, `gitview.commit:<msg>`.
 
@@ -25,6 +25,7 @@ import { Flash, Loads, commandLoop, debounced, followStamp, stampMoved, takeKeyb
 import { listPlacement } from "./placement.js";
 import { staleWhy } from "./notice.js";
 import { closeEditorOf, editorIn, editorState, liveEditor, quitEditor, setEditor } from "./editors.js";
+import { BasePicker } from "./basepicker.js";
 import { FileList } from "./filelist.js";
 import { knowEditor, openNvim } from "./nvim.js";
 import { TabView, forwardTo } from "./tabs.js";
@@ -82,6 +83,9 @@ export default class GitList extends View {
         this.loads.revive(cx, r.before);
         cx.notify();
       }
+      // The app can drop the redraw a load asked for (the list then stayed
+      // on "Loading changes…" until the next poll): asked again until drawn.
+      if (this.loads.undrawn && this.place.shown()) cx.notify();
       if (!this.stale()) return;
       this.notice(cx);
       cx.notify();
@@ -563,9 +567,10 @@ export default class GitList extends View {
     });
   }
 
-  // `poll`: a timer's look; in branch scope the base found last time is
-  // passed back (finding it is a dozen git calls), with the HEAD it was
-  // found at: the engine finds it again once HEAD moved. One status load at
+  // `poll`: a timer's look; in branch scope the automatic base found last
+  // time is passed back (finding it is a dozen git calls), with the HEAD it
+  // was found at: the engine finds it again once HEAD moved, and looks up a
+  // chosen one itself every time. One status load at
   // a time (Loads.latest); a newer ask runs after it, and a reply that
   // isn't the newest is dropped.
   // `quiet`: the same repo again (a watch batch, a stamp, a poll): no
@@ -603,7 +608,7 @@ export default class GitList extends View {
       tv.statusAt = started;
       const ctx = tv.ctx;
       const old = tv.work;
-      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key ? old?.where.base : null;
+      const base = poll && tv.scope === "branch" && tv.loadedKey === ctx.key && !old?.status.chosen_base ? old?.where.base : null;
       const known = base ? ["--base", base.label, "--merge-base", base.merge_base, ...(old.status.head ? ["--head", old.status.head] : [])] : [];
       let status;
       try {
@@ -629,6 +634,9 @@ export default class GitList extends View {
         return;
       }
       if (!current() || ctx.key !== tv.ctx.key) return;
+      // Another branch at the same commit: the base passed back was the
+      // other one's.
+      if (base && status.branch !== old.status.branch) return this.refresh(cx, { quiet, why: "branch" }, tv);
       this.within(tv, () => this.loaded(cx, tv, status, { started, old, ctx }));
     }, { quiet });
   }
@@ -662,6 +670,7 @@ export default class GitList extends View {
       });
     }
     else this.watcher.root = null; // a local repo's watch ends
+    if (status.unusable_base) this.dropBase(status, where, cx);
     this.followSelection();
     // cmd-g's tab: its pane came with it, so its first file shows at once.
     if (this.place.showsFirstFile && this.mode === "files" && !liveView(viewIn(this.tab()))) {
@@ -674,6 +683,15 @@ export default class GitList extends View {
       this.toAnswer = null;
     }
     knowEditor(where.root, where.on, cx);
+  }
+
+  // The base chosen for this branch is gone (the engine fell back to the
+  // automatic one): say so once, and forget it.
+  dropBase({ unusable_base, branch, base }, where, cx) {
+    this.flash.set(`can't compare with ${unusable_base} any more: back to ${base.label}`);
+    const picker = new BasePicker(where);
+    picker.branch = branch;
+    this.loads.run(cx, "set-base", () => picker.choose(null), { quiet: true });
   }
 
   // After a new status: when the file the pane shows went from where it
@@ -979,7 +997,12 @@ export default class GitList extends View {
   }
 
   toggleScope(cx) {
-    this.scope = this.scope === "worktree" ? "branch" : "worktree";
+    this.showScope(this.scope === "worktree" ? "branch" : "worktree", cx);
+  }
+
+  // The changed files in that scope, loaded afresh.
+  showScope(scope, cx) {
+    this.scope = scope;
     this.setMode("files", cx);
     this.refresh(cx);
   }
@@ -1073,6 +1096,7 @@ export default class GitList extends View {
     const list = this.list();
     const body = this.mode === "log"
       ? (this.history.shown().length ? "content" : this.history.loading ? (this.loads.shown() ? "loading-text" : "blank") : "empty-state")
+      : this.mode === "bases" ? (this.picker.rows.length ? "content" : this.picker.loading ? "blank" : "empty-state")
       : this.mode === "notes" ? (this.notes().length ? "content" : "empty-state")
       : list?.rows.length ? "content" : list ? "empty-state" : this.loads.busy() ? "loading-text" : "empty-state";
     return {
@@ -1118,6 +1142,7 @@ export default class GitList extends View {
   }
 
   draw(cx) {
+    this.loads.undrawn = false;
     if (this.stale()) this.kick();
     const t = theme();
     const focused = this.showsFocus();

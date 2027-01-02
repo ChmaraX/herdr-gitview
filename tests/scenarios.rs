@@ -47,7 +47,7 @@ impl preview::EditorHost for RecordingEditor {
 
 /// How long nothing must move for the panes to count as settled: longer
 /// than one git call takes, which on Windows (a process start costs tens of
-/// ms) is longer.
+/// ms) is longer. Finding a base is a chain of them: `pump` waits for its end.
 const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 600 } else { 150 });
 
 /// Both panes, wired and pumpable.
@@ -131,7 +131,8 @@ impl World {
     }
 
     /// Drain both event channels + run both ticks until nothing moves for a
-    /// quiet window (worker threads deliver asynchronously), with a deadline.
+    /// quiet window (worker threads deliver asynchronously) and no base is
+    /// being resolved, with a deadline.
     fn pump(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut quiet_since = Instant::now();
@@ -148,7 +149,7 @@ impl World {
             self.list.tick();
             self.preview.tick();
 
-            if moved {
+            if moved || self.list.app.base_job != list::app::BaseJob::Idle {
                 quiet_since = Instant::now();
             } else if quiet_since.elapsed() > QUIET {
                 return; // quiescent
@@ -983,6 +984,27 @@ fn a_pinned_base_is_resolved_off_the_ui_thread_and_named_by_both_panes() {
     w.note_diff("r.txt vs main's merge-base");
     w.write_log("gitview-base.txt");
     assert!(w.diff_text().contains("from release"), "{}", w.diff_text());
+}
+
+/// A base chosen for the branch that can't be used (deleted since, or
+/// written by hand as a short name): the automatic one, and the footer says
+/// so rather than showing another diff without a word.
+#[test]
+fn branch_scope_says_when_the_chosen_base_cannot_be_used() {
+    let repo = fixture("unusable-base");
+    let dir = repo.dir.clone();
+    common::git(&dir, &["checkout", "-q", "-b", "feature"]);
+    write(&dir, "f.txt", "from feature\n");
+    common::git(&dir, &["add", "."]);
+    common::git(&dir, &["commit", "-q", "-m", "feature work"]);
+    common::git(&dir, &["config", "branch.feature.gitview-base", "parent"]);
+    let mut w = World::with_config(repo, Config::default());
+    w.press("w");
+    assert_eq!(w.list.app.scope, herdr_gitview::git::Scope::Branch);
+    assert_eq!(
+        w.list.app.active_status(),
+        Some("can't compare with parent: using main")
+    );
 }
 
 /// HEAD moving (here: merging the base in) moves the merge-base. Both panes
