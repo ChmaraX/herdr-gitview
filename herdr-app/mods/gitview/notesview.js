@@ -43,11 +43,12 @@ export function jumpToNote(v, note, cx) {
   v.flash.set(listed ? `${note.file}: the note's lines aren't in this diff now` : `${note.file} has no changes now`);
 }
 
-// The loaded list's row of the note's file whose diff shows the note.
+// The loaded list's row of the note's file whose diff shows the note (a
+// search that leaves the file out ends).
 function rowShowing(list, note) {
   for (const section of list.status?.sections ?? []) {
-    const row = list.findFile(note.file, section.id);
-    if (row && showsNote(list.viewFor(row), note)) return row;
+    const file = list.anyFile(note.file, section.id);
+    if (file && showsNote(list.viewFor(file), note)) return list.goToFile(note.file, section.id);
   }
   return null;
 }

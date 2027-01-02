@@ -35,32 +35,36 @@ const empty = (t, text) => div().flex_1().min_h(0).px(16).py(12).text_color(t.di
 // The search under a view's header, while there is one.
 const withSearch = (header, bar) => v_flex().flex_none().child(header).children([bar].filter(Boolean));
 
-// ---- the changed files' search (`/`) ----
-const startFileSearch = (v) => { if (v.work) v.work.typing = true; };
+// ---- a file list's search (`/`): the changed files, a commit's ----
+const startFileSearch = (v) => { const list = v.list(); if (list) list.typing = true; };
 
 // Every file again, on the one the diff pane shows.
 function endFileSearch(v) {
-  v.work.typing = false;
-  v.work.search("");
+  const list = v.list();
+  list.typing = false;
+  list.search("");
   const row = v.shownRow();
-  if (row) v.work.select(row);
-  v.reveal(v.work.selectedIndex(), { center: true });
+  if (row) list.select(row);
+  v.reveal(list.selectedIndex(), { center: true });
 }
 
 // While it's typed no diff loads: enter (or the arrows) shows the file.
 function fileSearchKey(v, e, cx) {
-  if (!v.work?.typing) {
-    if (!v.work?.query || e.key !== "escape") return null;
+  const list = v.list();
+  if (!list?.typing) {
+    if (!list?.query || e.key !== "escape") return null;
     endFileSearch(v);
     return true;
   }
-  return searchKey(v.work, e, {
+  return searchKey(list, e, {
     move: (delta) => v.move(delta, cx),
-    enter: () => { const row = v.work.row(); if (row?.kind === "file") v.select(row, cx); },
+    enter: () => { const row = list.row(); if (row?.kind === "file") v.select(row, cx); },
     end: () => endFileSearch(v),
-    typed: () => v.reveal(v.work.selectedIndex(), { margin: 28 }),
+    typed: () => v.reveal(list.selectedIndex(), { margin: 28 }),
   });
 }
+
+const fileSearchBar = (v, t, list) => searchBar(t, list, list?.rows.filter((r) => r.kind === "file").length, () => startFileSearch(v));
 
 // A list of file rows (the changed files or a commit's).
 function filesBody(v, t, focused, list) {
@@ -84,7 +88,11 @@ export const MODES = {
     actsOnWork: true,
     // `row`: show that one (a note's file, `line`: the note); else the diff
     // pane goes back from a commit's file to the list's.
-    enter: (v, cx, { row, line } = {}) => (row ? v.select(row, cx, { line }) : v.reshowWork(cx)),
+    enter: (v, cx, { row, line } = {}) => {
+      if (v.work) v.work.typing = false; // left while a search was typed
+      if (row) v.select(row, cx, { line });
+      else v.reshowWork(cx);
+    },
     searched: (v) => v.work,
     capture: fileSearchKey,
     header: (v, t, notes) => withSearch(filesHeader(t, {
@@ -98,7 +106,7 @@ export const MODES = {
       onNotes: (cx) => { v.setMode("notes", cx); cx.notify(); },
       onTree: (cx) => v.toggleTree(cx),
       onLog: (cx) => { openLog(v, cx); cx.notify(); },
-    }), searchBar(t, v.work, v.work?.rows.filter((r) => r.kind === "file").length, () => startFileSearch(v))),
+    }), fileSearchBar(v, t, v.work)),
     body: (v, t, focused) => filesBody(v, t, focused, v.work),
     under: (v, t) => (v.scope === "worktree" && v.work
       ? commitBox(t, v.commitInput, v.typing, v.work.status.sections.some((s) => s.id === "staged"), v.commitRunning(), (cx) => v.commit(cx), v.width < 320)
@@ -131,17 +139,24 @@ export const MODES = {
       const first = row ?? list.shownFile();
       if (first) v.select(first, cx, { line });
     },
+    searched: (v) => v.commitFiles,
+    capture: fileSearchKey,
     header: (v, t) => {
       const c = v.commitFiles;
       const n = c?.files() ?? 0;
-      return subHeader(t, { title: c?.where.short ?? "", detail: c?.where.subject, ...c?.totals(), pill: `${n} file${n === 1 ? "" : "s"}`, onBack: (cx) => { v.setMode("log", cx); cx.notify(); } });
+      return withSearch(
+        subHeader(t, { title: c?.where.short ?? "", detail: c?.where.subject, ...c?.totals(), pill: `${n} file${n === 1 ? "" : "s"}`, onBack: (cx) => { v.setMode("log", cx); cx.notify(); } }),
+        fileSearchBar(v, t, c),
+      );
     },
     body: (v, t, focused) => filesBody(v, t, focused, v.commitFiles),
     keys: [
       { caps: ["j", "k"], label: "move", on: { j: down, down, k: up, up } },
       { caps: ["enter"], label: enterLabel, rank: 1, on: { enter: (v, cx) => v.enter(cx), e: (v, cx) => v.enter(cx) } },
-      { caps: ["t"], label: "tree", rank: 2, on: { t: (v, cx) => v.toggleTree(cx) } },
-      { caps: ["escape"], label: "back", rank: 3, on: { escape: back("log"), h: back("log"), left: back("log") } },
+      { caps: ["/"], label: "search", rank: 2, on: { "/": startFileSearch } },
+      { caps: ["t"], label: "tree", rank: 3, on: { t: (v, cx) => v.toggleTree(cx) } },
+      // (esc with a search on: fileSearchKey)
+      { caps: ["escape"], label: (v) => (v.commitFiles?.query ? "end search" : "back"), rank: 4, on: { escape: back("log"), h: back("log"), left: back("log") } },
     ],
   },
   log: {

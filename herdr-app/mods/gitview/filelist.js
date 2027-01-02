@@ -23,6 +23,7 @@ export class FileList {
     this.rows = [];
     this.query = ""; // the search (`/`): only files whose path has it are listed
     this.typing = false; // the keys go to the query
+    this.searchFolds = new Set(); // folded while it searches: this query's only
   }
 
   // The status as listed: all of it, or the files the search finds (their
@@ -34,22 +35,51 @@ export class FileList {
     return { ...this.status, sections: sections.filter((s) => s.files.length) };
   }
 
-  // Folded folders open while it searches: a match inside shows.
+  // The folded folders. A new query starts with none, so every match shows;
+  // the ones folded before the search are back after it.
+  folds() {
+    return this.query.trim() ? this.searchFolds : this.collapsed;
+  }
+
+  unfoldAll() {
+    this.collapsed = new Set();
+    this.searchFolds = new Set();
+  }
+
   rebuild(tree) {
     this.tree = tree;
-    this.rows = listRows(this.listed(), { tree, collapsed: this.query.trim() ? new Set() : this.collapsed });
+    this.rows = listRows(this.listed(), { tree, collapsed: this.folds() });
   }
 
   // The selected row stays while it's found, else the first file found.
   search(query) {
     this.query = query;
+    this.searchFolds = new Set();
     this.rebuild(this.tree);
     if (!this.row()) this.select(this.rows.find((r) => r.kind === "file") ?? null);
   }
 
-  // A file the search leaves out, as a row (null: it has no changes).
-  hiddenFile(path, section) {
-    return listRows(this.status).find((r) => r.kind === "file" && r.file.path === path && r.section.id === section) ?? null;
+  // A file of the status, also one the search leaves out (null: it has no
+  // changes). findFile: a listed one.
+  anyFile(path, section) {
+    return fileOrder(this.status, false).find((r) => r.file.path === path && (!section || r.section.id === section)) ?? null;
+  }
+
+  // The row of a file asked for by name (a note's, a script's): the search
+  // ends when it leaves that file out.
+  goToFile(path, section) {
+    if (!this.findFile(path, section) && this.anyFile(path, section)) {
+      this.typing = false;
+      this.search("");
+    }
+    return this.findFile(path, section);
+  }
+
+  // Every file in the list's order (folded folders' too), and which of them
+  // the search lists: going on from a file it leaves out starts at its place.
+  order() {
+    const keys = new Set(fileOrder(this.listed(), this.tree).map((r) => r.key));
+    return { files: fileOrder(this.status, this.tree), isListed: (r) => keys.has(r.key) };
   }
 
   // A new status for the same list: the same row, else the same file in its
@@ -70,14 +100,15 @@ export class FileList {
     this.select(moved ?? left[Math.max(0, at)] ?? left.at(-1) ?? this.rows.find((r) => r.kind !== "header" && (folder || r.kind === "file")) ?? null);
   }
 
-  // `paths` of `section` are being staged: the next unstaged file, else the
-  // one before (folded folders' files too), or null when none is left.
+  // `paths` of `section` are being staged: the next listed unstaged file, else
+  // the one before (folded folders' files too), or null when none is left.
   nextUnstaged(section, paths) {
-    const order = fileOrder(this.status, this.tree).filter((r) => !r.section.cached);
+    const { files, isListed } = this.order();
+    const order = files.filter((r) => !r.section.cached);
     const staged = (r) => r.section.id === section && paths.includes(r.file.path);
     const at = order.findIndex(staged);
     if (at < 0) return null;
-    const left = (r) => !staged(r);
+    const left = (r) => isListed(r) && !staged(r);
     const next = order.slice(at).find(left) ?? order.slice(0, at).findLast(left);
     return next ? this.findFile(next.file.path, next.section.id) : null;
   }
@@ -152,7 +183,7 @@ export class FileList {
     if (!row && this.tree) {
       const hidden = listRows(this.listed(), { tree: true }).find(match);
       if (!hidden) return null;
-      for (const d of parentDirs(hidden)) this.collapsed.delete(d);
+      for (const d of parentDirs(hidden)) this.folds().delete(d);
       this.rebuild(this.tree);
       row = this.rows.find(match);
     }
@@ -174,8 +205,8 @@ export class FileList {
   }
 
   toggleFold(row) {
-    if (row.collapsed) this.collapsed.delete(row.key);
-    else this.collapsed.add(row.key);
+    if (row.collapsed) this.folds().delete(row.key);
+    else this.folds().add(row.key);
     this.rebuild(this.tree);
   }
 
@@ -191,12 +222,13 @@ export class FileList {
     return { ...viewOf(entryOf(row), this.where), line };
   }
 
-  // The file `delta` files on from the view's (J/K: the order the list
-  // shows, folded folders too), or null past the ends.
+  // The listed file after the view's (`delta` 1) or before it (-1), for J/K:
+  // the order the list shows, folded folders too; null past the ends.
   stepFile(view, delta) {
-    const order = fileOrder(this.listed(), this.tree);
-    const at = order.findIndex((r) => r.file.path === view.path && r.section.id === view.section);
-    const next = at >= 0 ? order[at + delta] : null;
+    const { files, isListed } = this.order();
+    const at = files.findIndex((r) => r.file.path === view.path && r.section.id === view.section);
+    if (at < 0) return null;
+    const next = delta > 0 ? files.slice(at + 1).find(isListed) : files.slice(0, at).findLast(isListed);
     return next ? this.findFile(next.file.path, next.section.id) : null;
   }
 }

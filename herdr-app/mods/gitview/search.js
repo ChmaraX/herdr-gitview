@@ -1,6 +1,6 @@
-// The search (`/`) of the list's views: the history's commits and the
-// changed files. What's searched (`s`: History, FileList) holds `query` and
-// `typing`; while typing, every plain key is the query's (keys.js).
+// The search (`/`) of the list's views: the history's commits, the changed
+// files and a commit's files. What's searched (`s`: History, FileList) holds
+// `query` and `typing`; while typing, every plain key is the query's (keys.js).
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -13,6 +13,14 @@ export function matcher(query) {
     return words.every((w) => low.includes(w));
   };
 }
+
+// The footer's keycaps while the query is typed (keymap.js entries; the keys
+// themselves are searchKey's).
+export const TYPING_KEYS = [
+  { caps: ["enter"], label: "keep filter", rank: 1, on: {} },
+  { caps: ["up", "down"], label: "move", rank: 2, on: {} },
+  { caps: ["escape"], label: "end search", rank: 3, on: {} },
+];
 
 // A key while the query is typed. `on`: {move(delta), enter(), end(), typed()}.
 // False for chords left to the app.

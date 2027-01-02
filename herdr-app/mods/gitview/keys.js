@@ -7,6 +7,7 @@
 import { keyEvent, keyName } from "./modkit.js";
 import { MODES } from "./modes.js";
 import { actionFor, chipsOf, toggleKeys } from "./keymap.js";
+import { TYPING_KEYS } from "./search.js";
 
 // The keys every view has.
 const EVERYWHERE = [
@@ -28,8 +29,9 @@ export function handleKey(view, e, cx) {
   return true;
 }
 
-// The footer's keycaps for the shown view.
-export const chipsFor = (view) => chipsOf(tables(view), view);
+// The footer's keycaps for the shown view; while a search is typed, the
+// view's own keys are only text.
+export const chipsFor = (view) => chipsOf(MODES[view.mode].searched?.(view)?.typing ? [TYPING_KEYS] : tables(view), view);
 
 // Every key of the list, the shown view's first.
 export function showKeys(view) {

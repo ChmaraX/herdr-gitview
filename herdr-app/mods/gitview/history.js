@@ -25,7 +25,8 @@ export class History {
     this.loading = false;
     this.query = ""; // the search: only commits with every word of it show
     this.typing = false; // the keys go to the query
-    this.limit = LIMIT;
+    this.limit = LIMIT; // how many commits a load asks for
+    this.loadedLimit = 0; // how many the last one that worked asked for
     this.loadSeq = 0;
   }
 
@@ -58,8 +59,9 @@ export class History {
   async load(where) {
     const seq = ++this.loadSeq; // a newer load (the search's) started: this one's reply is dropped
     this.loading = true;
+    const limit = this.limit;
     try {
-      const args = ["log", "--repo", where.root, "--root", "--limit", String(this.limit), ...onArgs(where.on)];
+      const args = ["log", "--repo", where.root, "--root", "--limit", String(limit), ...onArgs(where.on)];
       if (this.filter) {
         let base = where.base?.merge_base;
         if (!base) base = (await gv(["status", "--repo", where.root, "--scope", "branch", ...onArgs(where.on)])).base?.merge_base;
@@ -69,6 +71,7 @@ export class History {
       const commits = (await gv(args)).commits ?? [];
       if (seq !== this.loadSeq) return;
       this.commits = commits;
+      this.loadedLimit = limit;
       this.selected = Math.min(this.selected, Math.max(0, this.shown().length - 1));
     } finally {
       if (seq === this.loadSeq) this.loading = false;
@@ -112,11 +115,13 @@ export function logMove(v, delta) {
   v.reveal(v.history.selected, { margin: COMMIT_ROW });
 }
 
-// `/`: the keys go to the query. The first time, the older commits load too.
+// `/`: the keys go to the query. The older commits load too, unless they
+// have or are on their way (a load that failed is tried again).
 export function startSearch(v, cx) {
-  v.history.typing = true;
-  if (v.history.limit === SEARCH_LIMIT) return;
-  v.history.limit = SEARCH_LIMIT;
+  const h = v.history;
+  h.typing = true;
+  if (h.loadedLimit === SEARCH_LIMIT || (h.loading && h.limit === SEARCH_LIMIT)) return;
+  h.limit = SEARCH_LIMIT;
   loadLog(v, cx);
 }
 

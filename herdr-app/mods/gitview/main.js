@@ -362,9 +362,13 @@ export default class GitList extends View {
       if (list?.row()?.kind === "file" && this.place.opensDiffPane) this.ensurePane(tab, cx);
       return;
     }
-    const row = list && list.where.root === rec.root && (list.where.commit ?? null) === rec.commit ? list.findFile(rec.path, rec.section) : null;
+    if (!list || list.where.root !== rec.root || (list.where.commit ?? null) !== rec.commit) return;
+    const row = list.findFile(rec.path, rec.section);
     // Back on the diff, the keys on the list (v1: :q came back to the list).
-    if (row) this.select(row, cx, { line: rec.line });
+    if (row) return this.select(row, cx, { line: rec.line });
+    // One a search leaves out since: its diff, the filter as it is.
+    const unlisted = list.anyFile(rec.path, rec.section);
+    if (unlisted) this.show(unlisted, { open: true, cx, line: rec.line });
   }
 
   // The person hid the panel: the rest of gitview's unit closes with it, as
@@ -635,10 +639,12 @@ export default class GitList extends View {
     // The key by repo from now on (the same list for this folder).
     ctx.key = this.ctx.key = JSON.stringify([status.root, ctx.on ?? null, this.scope]);
     const where = { root: status.root, on: ctx.on ?? null, base: status.base ?? null };
-    const same = old && old.where.root === where.root && old.where.on === where.on && old.status.scope === status.scope;
-    if (same) old.update(status, where);
+    const sameRepo = old && old.where.root === where.root && old.where.on === where.on;
+    if (sameRepo && old.status.scope === status.scope) old.update(status, where);
     else {
       this.work = new FileList(status, where);
+      // `w`: the other scope of the same repo, searched the same.
+      if (sameRepo) Object.assign(this.work, { query: old.query, typing: old.typing });
       this.work.rebuild(treeMode());
       this.commitFiles = null;
       this.setMode("files", cx);
@@ -682,7 +688,7 @@ export default class GitList extends View {
     if (!view || view.commit || view.root !== work.where.root || view.on !== work.where.on) return;
     // One the search leaves out still shows: it's followed, not selected.
     const listed = work.findFile(view.path, view.section);
-    const there = listed ?? (work.query ? work.hiddenFile(view.path, view.section) : null);
+    const there = listed ?? work.anyFile(view.path, view.section);
     if (there) {
       if (listed && !work.row()) work.select(there);
       // Its rev moved (an agent wrote to it, it was staged in part): the
@@ -775,7 +781,7 @@ export default class GitList extends View {
   }
 
   selectPath(path, cx) {
-    const row = this.work?.findFile(path);
+    const row = this.work?.goToFile(path);
     if (row) this.setMode("files", cx, { row });
     else this.flash.set(`${path} has no changes`);
   }
@@ -797,7 +803,7 @@ export default class GitList extends View {
     const tree = !treeMode();
     setTreeMode(tree);
     for (const list of [this.work, this.commitFiles].filter(Boolean)) {
-      list.collapsed = new Set();
+      list.unfoldAll();
       list.rebuild(tree);
       list.selectIntoFolder(); // a folder selected in tree mode: the first file under it
     }
@@ -1007,7 +1013,9 @@ export default class GitList extends View {
   // The listed row of the file the diff pane shows, or null.
   shownRow() {
     const view = liveView(viewIn(this.tab()));
-    return view && !view.commit ? this.work?.findFile(view.path, view.section) ?? null : null;
+    const list = this.list();
+    const row = view && list?.findFile(view.path, view.section);
+    return row && sameFile(view, list.viewFor(row)) ? row : null;
   }
 
   // ---- notes ----------------------------------------------------------------
@@ -1045,7 +1053,8 @@ export default class GitList extends View {
       list.toggleFold(row);
     } else if (e.click_count >= 2) this.edit(row, cx);
     else if (this.handedOff(row)) this.bringBack(row, cx);
-    else if (!list.isSelected(row) || !liveView(viewIn(this.tab())) || !diffPane(this.tab())) this.select(row, cx);
+    // (A search selects its first match without showing it.)
+    else if (!list.isSelected(row) || !sameFile(liveView(viewIn(this.tab())), list.viewFor(row)) || !diffPane(this.tab())) this.select(row, cx);
     cx.notify();
   }
 

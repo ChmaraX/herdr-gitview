@@ -77,6 +77,6 @@ test("nothing found: enter does nothing, and the hidden file is still found for 
   v.type("/", ..."zzz", "enter");
   assert.deepEqual(v.shown, []);
   assert.equal(v.work.findFile("README.md", "changes"), null);
-  assert.equal(v.work.hiddenFile("README.md", "changes").file.path, "README.md");
-  assert.equal(v.work.hiddenFile("gone.js", "changes"), null);
+  assert.equal(v.work.anyFile("README.md", "changes").file.path, "README.md");
+  assert.equal(v.work.anyFile("gone.js", "changes"), null);
 });

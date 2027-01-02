@@ -22,7 +22,7 @@ function view() {
   history.commits = commits;
   const loads = [];
   const v = {
-    mode: "log", history, calls, loads, opened: [], work: { where: { root: "/r", on: null }, status: { branch: "main" } }, reveal() {},
+    mode: "log", history, calls, ran: loads, opened: [], work: { where: { root: "/r", on: null }, status: { branch: "main" } }, reveal() {},
     setMode(m) { this.mode = m; },
     loads: { run: (_cx, what, work) => loads.push(what === "log" ? work() : what), shown: () => false },
   };
@@ -87,7 +87,9 @@ test("chords stay the app's, and nothing found opens nothing", () => {
   assert.equal(v.history.query, "zzz");
   assert.equal(v.history.current(), null);
   v.type("enter", "enter");
-  assert.equal(v.loads.shown(), false);
+  assert.equal(v.ran.includes("commit-files"), false);
+  v.type("escape", "/", ..."bob", "enter", "enter"); // one found: it opens
+  assert.equal(v.ran.includes("commit-files"), true);
 });
 
 test("the search loads the older commits once; an older reply never replaces it", async () => {
@@ -105,6 +107,21 @@ test("the search loads the older commits once; an older reply never replaces it"
   await first;
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(v.history.commits.length, 3);
+});
+
+test("/ loads the older commits again after a load that failed", async () => {
+  const v = view();
+  const works = world.exec;
+  world.exec = async () => { throw new Error("timed out"); };
+  v.type("/", "a", "escape");
+  const [failed] = await Promise.allSettled(v.ran);
+  assert.equal(failed.status, "rejected");
+  world.exec = works;
+  v.type("/", "escape");
+  await v.ran.at(-1);
+  assert.equal(v.calls.length, 1);
+  v.type("/"); // it has them now
+  assert.equal(v.ran.length, 2);
 });
 
 test("the keys card and the footer offer it, and the view draws with it", () => {
