@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyEvent, MouseEvent};
 
 use super::app::{self, App};
-use crate::git::{FileEntry, Scope};
+use crate::git::{BaseChoices, FileEntry, Scope};
 use crate::hostenv::HostEnv;
 use crate::ipc::{Conn, ShowReq, ToList, ToPreview};
 use crate::keymap::Action;
@@ -34,6 +34,8 @@ pub enum Event {
     IpcClosed,
     /// A requested base resolution finished on its thread.
     BaseResolved(Result<app::ResolvedBase, String>),
+    /// The branches an opening of the base picker asked for.
+    BasesRead(u64, Result<BaseChoices, String>),
     /// The poll thread saw HEAD move away from the one the base was
     /// resolved for.
     HeadMoved,
@@ -167,6 +169,7 @@ impl Session {
                 self.sync_shared();
                 self.mark_dirty(); // the scope or the merge-base may have changed
             }
+            Event::BasesRead(id, read) => self.app.on_bases_read(id, read),
             // The poll repeats this (and holds off reloading against the
             // stale merge-base) until the new base lands.
             Event::HeadMoved => self.app.request_base(app::BaseThen::Refresh),
@@ -227,7 +230,8 @@ impl Session {
             let moved = matches!(
                 action,
                 Some(Action::Down | Action::Up | Action::Top | Action::Bottom)
-            ) && self.app.modal.is_none();
+            ) && self.app.modal.is_none()
+                && self.app.mode != app::Mode::Bases;
             if moved && self.app.editor_close_request.is_none() {
                 self.spawn_probe(None);
             }
@@ -310,8 +314,13 @@ impl Session {
                     _ => unreachable!(),
                 }
             }
-            ToList::EditRequest => self.activate_selection(),
+            // Asked in the diff pane, about its file: not about a base.
+            ToList::EditRequest => {
+                self.app.close_bases();
+                self.activate_selection();
+            }
             ToList::ShowNotesView => {
+                self.app.close_bases();
                 if self.app.mode != app::Mode::Notes && !self.app.notes.is_empty() {
                     self.app.toggle_notes_view();
                 }
@@ -353,6 +362,7 @@ impl Session {
         self.open_requested_popups();
         self.poll_popups();
         self.spawn_base_resolution();
+        self.spawn_bases_read();
 
         // `p`: hand off to the preview (it owns the notes + picker flow).
         if self.app.send_notes_request {
@@ -383,6 +393,8 @@ impl Session {
                     // Cursor resting on a directory row: keep showing the
                     // last diff instead of blanking the preview.
                     None if self.app.selected_dir().is_some() => {}
+                    // So does choosing a base.
+                    None if self.app.mode == app::Mode::Bases => {}
                     // Nothing selectable left (e.g. the last change was
                     // discarded/committed) — clear the stale diff.
                     None => self.send(&ToPreview::Clear),
@@ -497,6 +509,7 @@ impl Session {
     fn activate_selection(&mut self) {
         match self.app.mode {
             app::Mode::Log => self.app.open_commit(),
+            app::Mode::Bases => self.app.pick_base(),
             app::Mode::Notes => {
                 if let Some(note) = self.app.selected_note() {
                     self.app.edit_note_request = Some(note.id);
@@ -649,13 +662,31 @@ impl Session {
         let app::BaseJob::Wanted { then, since } = self.app.base_job else {
             return;
         };
-        self.app.base_job = app::BaseJob::Running { then, since };
+        self.app.base_job = app::BaseJob::Running {
+            then,
+            since,
+            again: false,
+        };
         let tx = self.tx.clone();
         let repo = self.app.repo.clone();
         let cfg_base = self.app.cfg.base.clone();
         thread::spawn(move || {
             let result = app::resolve_base(&repo, &cfg_base);
             let _ = tx.send(Event::BaseResolved(result));
+        });
+    }
+
+    /// Read the branches for the base picker on a thread: a repo can have
+    /// thousands.
+    fn spawn_bases_read(&mut self) {
+        let Some(id) = self.app.read_bases_request.take() else {
+            return;
+        };
+        let tx = self.tx.clone();
+        let repo = self.app.repo.clone();
+        thread::spawn(move || {
+            let read = repo.base_choices().map_err(|err| err.to_string());
+            let _ = tx.send(Event::BasesRead(id, read));
         });
     }
 

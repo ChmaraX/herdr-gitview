@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use crossterm::event::KeyEvent;
 
+use super::bases::BasePicker;
 pub use super::rows::{ListRow, Section};
 pub use super::stage::Ops;
 use crate::config::Config;
@@ -33,6 +34,8 @@ pub enum Mode {
     CommitFiles,
     /// The batched review notes.
     Notes,
+    /// The branches to choose a base from.
+    Bases,
 }
 
 /// What to do once the editor has been closed (delivered via EditDone).
@@ -96,6 +99,8 @@ pub enum BaseThen {
     LogFilter,
     /// HEAD moved: the merge-base may have too; reload against the new one.
     Refresh,
+    /// Another base was picked: show what's changed vs it.
+    Picked,
 }
 
 /// Where a base resolution stands; one runs at a time. `since` is when its
@@ -109,10 +114,12 @@ pub enum BaseJob {
         then: BaseThen,
         since: Option<Instant>,
     },
-    /// Running on the session's thread.
+    /// Running on the session's thread. `again`: another base was picked
+    /// since it started, so what it finds doesn't count.
     Running {
         then: BaseThen,
         since: Option<Instant>,
+        again: bool,
     },
 }
 
@@ -200,6 +207,12 @@ pub struct App {
     /// Edit/delete requests for the run loop (they need popups / the conn).
     pub edit_note_request: Option<u64>,
     pub delete_note_request: Option<u64>,
+    /// The base picker, while it's open.
+    pub picker: Option<BasePicker>,
+    /// How many times it has been opened.
+    pub(super) bases_opened: u64,
+    /// Set when it opens: that opening's branches are to be read.
+    pub read_bases_request: Option<u64>,
     /// The nvim remote socket (injected by the session; None standalone).
     pub nvim_server: Option<std::path::PathBuf>,
     /// Whether we run as a herdr pane (set from the host env by the session,
@@ -278,6 +291,9 @@ impl App {
             send_notes_request: false,
             edit_note_request: None,
             delete_note_request: None,
+            picker: None,
+            bases_opened: 0,
+            read_bases_request: None,
             nvim_server: None,
             in_herdr: false,
         };
@@ -356,6 +372,11 @@ impl App {
             return;
         };
 
+        if self.mode == Mode::Bases {
+            self.on_bases_action(action);
+            return;
+        }
+
         // While the editor owns the preview PTY, actions that need it gone
         // close it gracefully (auto when clean, confirm modal when dirty).
         // Everything else — including history navigation — keeps working.
@@ -380,6 +401,7 @@ impl App {
             Action::Top => self.cursor_to_edge(true),
             Action::Bottom => self.cursor_to_edge(false),
             Action::ToggleScope => self.toggle_scope(),
+            Action::ChooseBase => self.open_bases(),
             Action::ToggleCached => self.set_status("staged/unstaged now follow the list sections"),
             Action::Refresh => self.force_refresh(),
             Action::Help => self.modal = Some(Modal::Help),
@@ -525,6 +547,7 @@ impl App {
                 }
             }
             Mode::Log | Mode::CommitFiles => self.leave_history(),
+            Mode::Bases => self.close_bases(),
         }
     }
 
@@ -569,10 +592,18 @@ impl App {
     }
 
     /// Ask for the base, then `then`. A request while one is in flight
-    /// replaces what happens when it lands.
+    /// replaces what happens when it lands, but a background refresh never
+    /// replaces what the person asked for (the poll asks again if need be).
     pub fn request_base(&mut self, then: BaseThen) {
+        if then == BaseThen::Refresh && self.base_job != BaseJob::Idle {
+            return;
+        }
         self.base_job = match self.base_job {
-            BaseJob::Running { since, .. } => BaseJob::Running { then, since },
+            BaseJob::Running { since, again, .. } => BaseJob::Running {
+                then,
+                since,
+                again: again || then == BaseThen::Picked,
+            },
             BaseJob::Idle | BaseJob::Wanted { .. } => {
                 // A background refresh resolves silently.
                 let since = (then != BaseThen::Refresh).then(|| {
@@ -598,7 +629,10 @@ impl App {
     /// that asked for it — if the view is still where it was asked.
     pub fn on_base_resolved(&mut self, result: Result<ResolvedBase, String>) {
         let (then, since) = match std::mem::replace(&mut self.base_job, BaseJob::Idle) {
-            BaseJob::Wanted { then, since } | BaseJob::Running { then, since } => (then, since),
+            BaseJob::Running {
+                then, again: true, ..
+            } => return self.request_base(then),
+            BaseJob::Wanted { then, since } | BaseJob::Running { then, since, .. } => (then, since),
             BaseJob::Idle => return, // nobody asked
         };
         if since.is_some() && self.status_msg.as_ref().map(|s| s.1) == since {
@@ -607,12 +641,21 @@ impl App {
         let resolved = match result {
             Ok(resolved) => resolved,
             Err(err) => {
-                self.set_status(format!("no base found: {err}"));
-                if then == BaseThen::Refresh {
+                match then {
                     // Stop following HEAD rather than retry every poll; the
                     // last merge-base stays in use.
-                    self.base_head = None;
+                    BaseThen::Refresh => self.base_head = None,
+                    // The base from before isn't the one picked.
+                    BaseThen::Picked => {
+                        self.merge_base = None;
+                        self.base_head = None;
+                        self.base.clear();
+                        self.scope = Scope::Worktree;
+                        self.force_refresh();
+                    }
+                    BaseThen::Scope | BaseThen::LogFilter => {}
                 }
+                self.set_status(format!("no base found: {err}"));
                 return; // stay where we are
             }
         };
@@ -628,6 +671,19 @@ impl App {
                 self.toggle_log_filter();
             }
             BaseThen::Refresh if self.scope == Scope::Branch => self.force_refresh(),
+            BaseThen::Picked => {
+                self.scope = Scope::Branch;
+                self.list_offset = 0; // other files
+                self.force_refresh();
+                // The log opened meanwhile: this branch's commits changed.
+                if self.mode == Mode::Log
+                    && self.log_branch_only
+                    && let Ok(commits) = self.load_commits()
+                {
+                    self.commits = commits;
+                    self.rebuild_rows();
+                }
+            }
             _ => {}
         }
         // Last: the action above may say something of its own.
@@ -709,6 +765,7 @@ impl App {
             }
             Mode::Log => self.leave_history(),
             Mode::Notes => self.toggle_notes_view(),
+            Mode::Bases => self.close_bases(),
             Mode::Files => self.should_quit = true,
         }
     }
@@ -818,7 +875,7 @@ impl App {
     // ---- internals --------------------------------------------------------
 
     /// What the cursor points at, in a refresh-stable form.
-    fn cursor_identity(&self) -> Option<CursorId> {
+    pub(super) fn cursor_identity(&self) -> Option<CursorId> {
         match self.rows.get(self.cursor)? {
             ListRow::Entry { .. } => self
                 .selected_entry()
@@ -828,7 +885,7 @@ impl App {
         }
     }
 
-    fn restore_cursor(&mut self, keep: Option<CursorId>) {
+    pub(super) fn restore_cursor(&mut self, keep: Option<CursorId>) {
         match keep {
             Some(CursorId::Entry(path, section)) => {
                 // Same path + same section first; then same path anywhere.
@@ -862,7 +919,7 @@ impl App {
         self.snap_cursor();
     }
 
-    fn move_cursor(&mut self, delta: i32) {
+    pub(super) fn move_cursor(&mut self, delta: i32) {
         if self.rows.is_empty() {
             return;
         }
@@ -879,7 +936,7 @@ impl App {
         }
     }
 
-    fn cursor_to_edge(&mut self, top: bool) {
+    pub(super) fn cursor_to_edge(&mut self, top: bool) {
         let found = if top {
             self.rows.iter().position(ListRow::selectable)
         } else {
@@ -943,7 +1000,7 @@ impl App {
 }
 
 /// What the cursor pointed at before a refresh, in a rebuild-stable form.
-enum CursorId {
+pub(super) enum CursorId {
     Entry(std::path::PathBuf, Section),
     Dir(String, Section),
 }

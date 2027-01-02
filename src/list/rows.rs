@@ -84,6 +84,8 @@ pub enum ListRow {
         depth: usize,
     },
     Commit(usize),
+    /// A row of the base picker.
+    Base(usize),
     /// A file heading in the notes view (not selectable).
     NoteFile {
         name: String,
@@ -115,6 +117,7 @@ impl App {
         self.rows = match self.mode {
             Mode::Log => (0..self.commits.len()).map(ListRow::Commit).collect(),
             Mode::Notes => self.note_rows(),
+            Mode::Bases => self.base_rows(),
             Mode::CommitFiles => self.flat_tree_rows(),
             Mode::Files if self.scope == Scope::Branch => self.flat_tree_rows(),
             Mode::Files => self.grouped_rows(),

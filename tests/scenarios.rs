@@ -1007,6 +1007,92 @@ fn branch_scope_says_when_the_chosen_base_cannot_be_used() {
     );
 }
 
+/// main <- api <- ui, with one more commit on api after ui was cut from it:
+/// the automatic base of ui is main, so "vs main" lists api.txt too.
+fn stack(name: &str) -> TempRepo {
+    let repo = fixture(name);
+    let dir = repo.dir.clone();
+    let commit = |file: &str, text: &str| {
+        write(&dir, file, text);
+        common::git(&dir, &["add", "."]);
+        common::git(&dir, &["commit", "-q", "-m", file]);
+    };
+    common::git(&dir, &["checkout", "-q", "-b", "api"]);
+    commit("api.txt", "v1\n");
+    common::git(&dir, &["checkout", "-q", "-b", "ui"]);
+    commit("ui.txt", "ui\n");
+    common::git(&dir, &["checkout", "-q", "api"]);
+    commit("api.txt", "v2\n");
+    common::git(&dir, &["checkout", "-q", "ui"]);
+    repo
+}
+
+/// The base in the list's header, and the files under it.
+fn compared(w: &World) -> (String, Vec<String>) {
+    let files = w.list.app.entries.iter();
+    (
+        list::ui::scope_label(&w.list.app),
+        files.map(|e| e.path.display().to_string()).collect(),
+    )
+}
+
+/// Move the base picker's cursor to `label` and press enter, without letting
+/// anything else run.
+fn pick(w: &mut World, label: &str) {
+    let picker = w.list.app.picker.as_ref().expect("the picker is open");
+    let at = (0..picker.len())
+        .find(|i| picker.row(*i).unwrap().label == label)
+        .unwrap_or_else(|| panic!("no {label} to pick"));
+    w.list.app.cursor = at;
+    let (code, mods) = parse_key("enter").unwrap();
+    w.list.on_event(list::Event::Key(KeyEvent::new(code, mods)));
+}
+
+/// A base picked while another look for it is still running: that look read
+/// the choice from before, so its answer must not win. Nor may HEAD moving
+/// meanwhile (a silent look) lose what the pick asked for.
+#[test]
+fn a_base_picked_while_one_is_being_resolved_wins() {
+    let mut w = World::new(stack("pick-race"));
+    w.press("b");
+    // `HeadMoved` starts a look; its answer waits in the channel.
+    w.list.on_event(list::Event::HeadMoved);
+    w.list.tick();
+    let before = w.list_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    pick(&mut w, "api");
+    w.list.on_event(list::Event::HeadMoved);
+    w.list.on_event(before);
+    w.pump();
+    assert_eq!(
+        compared(&w),
+        ("vs api".to_string(), vec!["ui.txt".to_string()])
+    );
+    assert_eq!(w.shown_file().as_deref(), Some("ui.txt"));
+}
+
+/// The diff stays up while the picker is open, and enter in the diff pane is
+/// about that file: it opens the editor and picks nothing.
+#[test]
+fn enter_in_the_diff_pane_edits_its_file_with_the_base_picker_open() {
+    let mut w = World::new(stack("pick-edit"));
+    w.press("w");
+    w.press("j");
+    assert_eq!(w.shown_file().as_deref(), Some("ui.txt"));
+    w.press("b");
+    w.press("j");
+    assert_eq!(w.shown_file().as_deref(), Some("ui.txt"));
+    let (code, mods) = parse_key("enter").unwrap();
+    w.preview.on_event(
+        preview::Event::Key(KeyEvent::new(code, mods)),
+        &mut w.editor,
+    );
+    w.pump();
+    assert_eq!(w.editor.runs.len(), 1, "{:?}", w.editor.runs);
+    assert!(w.editor.runs[0].last().unwrap().contains("ui.txt"));
+    assert_eq!(w.list.app.mode, Mode::Files);
+    assert_eq!(compared(&w).0, "vs main");
+}
+
 /// HEAD moving (here: merging the base in) moves the merge-base. Both panes
 /// must follow — diffing against the merge-base resolved before the move
 /// lists the base's own new commits as this branch's changes.
