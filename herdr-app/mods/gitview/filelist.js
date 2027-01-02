@@ -125,6 +125,15 @@ export class FileList {
     return this.status?.sections.reduce((n, s) => n + s.files.length, 0) ?? 0;
   }
 
+  // What a commit takes, as the engine decides it (git.rs commit): the staged
+  // files, or every file with none staged, also the ones the search leaves
+  // out; `count` 0 with conflicts (it's refused).
+  toCommit() {
+    const count = (id) => this.status.sections.find((s) => s.id === id)?.files.length ?? 0;
+    const staged = count("staged");
+    return { staged: staged > 0, count: count("conflicts") ? 0 : staged || count("changes") };
+  }
+
   // {add, del} over the files shown (lineTotals).
   totals() {
     return lineTotals(this.status?.sections);

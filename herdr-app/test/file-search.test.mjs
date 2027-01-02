@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 const { FileList } = await import("../mods/gitview/filelist.js");
 const { handleKey } = await import("../mods/gitview/keys.js");
 const { keyEvent } = await import("../mods/gitview/modkit.js");
+const { commitLabel } = await import("../mods/gitview/modes.js");
 
 const file = (path) => ({ path, letter: "M", kind: "modified", add: 1, del: 0 });
 const status = () => ({ sections: [
@@ -70,6 +71,24 @@ test("tree mode: a match inside a folded folder shows", () => {
   assert.equal(v.paths().includes("src/ui/list.js"), false);
   v.type("/", ..."list");
   assert.deepEqual(v.paths(), ["src/ui/list.js"]);
+});
+
+test("the commit button counts what the commit takes while a filter hides files", () => {
+  const v = list();
+  const label = (width = 400) => commitLabel(Object.assign(v, { width }));
+  const [staged, changes] = status().sections;
+  const conflicts = { id: "conflicts", title: "Merge conflicts", cached: false, files: [file("a.js")] };
+  const show = (...sections) => v.work.update({ sections }, v.work.where);
+  assert.deepEqual([label(), label(300)], ["Commit staged", "Commit"]);
+  v.type("/", ..."list"); // the staged file is hidden
+  assert.deepEqual([label(), label(300)], ["Commit 1 staged", "Commit 1"]);
+  show(changes);
+  assert.deepEqual([label(), label(300)], ["Commit all 3", "Commit 3"]);
+  show(conflicts, changes, staged); // the engine refuses it: no number
+  assert.equal(label(), "Commit staged");
+  show(changes);
+  v.type("escape");
+  assert.equal(label(), "Commit all");
 });
 
 test("nothing found: enter does nothing, and the hidden file is still found for the pane", () => {

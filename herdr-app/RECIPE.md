@@ -49,7 +49,10 @@ of it out and brings back the stock Changes panel.
   rows (chevron, folder icon, file count), a folder holding one folder folded
   into it.
 - **The commit row** (uncommitted view): a message box that grows to 8 lines
-  and a button: "Commit staged", or "Commit all" with nothing staged.
+  and a button: "Commit staged", or "Commit all" with nothing staged (under
+  320px just "Commit"). While a search filters the list it says how many
+  files the commit takes, hidden ones too: "Commit 3 staged", "Commit all 6",
+  "Commit 6".
 - **The footer**: the view's most useful keys as keycaps (`[s] stage [u]
   unstage [⏎] nvim …`) and a `?` keycap for the keys card; a message replaces
   them for 5s. The commit row and the footer stay at the panel's bottom,

@@ -26,6 +26,15 @@ const up = (v, cx) => v.move(-1, cx);
 const back = (to) => (v, cx) => v.setMode(to, cx);
 // s/u/x and the commit box: the working tree only (not "vs base").
 const worktree = (v) => v.scope === "worktree";
+// The commit button's: a narrow panel's just says "Commit" (the message gets
+// the room). While a search filters the list, also how many files it takes:
+// the hidden ones go in too.
+export function commitLabel(v) {
+  const { staged, count } = v.work.toCommit();
+  const n = v.work.query.trim() && count ? ` ${count}` : "";
+  if (v.width < 320) return `Commit${n}`;
+  return staged ? `Commit${n} staged` : `Commit all${n}`;
+}
 // 6 px above and below the rows, like the stock panel.
 const padded = (sizes) => [6, ...sizes, 6];
 // Takes the growing space as the rows do, so the commit box and the footer
@@ -109,7 +118,7 @@ export const MODES = {
     }), fileSearchBar(v, t, v.work)),
     body: (v, t, focused) => filesBody(v, t, focused, v.work),
     under: (v, t) => (v.scope === "worktree" && v.work
-      ? commitBox(t, v.commitInput, v.typing, v.work.status.sections.some((s) => s.id === "staged"), v.commitRunning(), (cx) => v.commit(cx), v.width < 320)
+      ? commitBox(t, v.commitInput, v.typing, commitLabel(v), v.commitRunning(), (cx) => v.commit(cx))
       : null),
     keys: [
       { caps: ["j", "k"], label: "move", on: { j: down, down, k: up, up } },
