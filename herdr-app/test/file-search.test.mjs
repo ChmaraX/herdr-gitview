@@ -43,6 +43,13 @@ test("/ filters the files as you type; keys are text; enter shows the found one"
   assert.equal(v.did, "stage"); // the keys are the view's again
 });
 
+test("/ opens the search by what the key types: shift-7 on a German keyboard", () => {
+  const v = list();
+  handleKey(v, { key: "7", key_char: "/", modifiers: { shift: true } }, {});
+  v.type(..."list");
+  assert.deepEqual(v.paths(), ["src/ui/list.js"]);
+});
+
 test("a section or a folder stands for the files it lists, and J / K follow them", () => {
   const v = list();
   v.type("/", ..."app", "enter");

@@ -379,6 +379,7 @@ export function commandLoop(cx, { loads, before, handle, flash, name, tr = trace
 export function keyName(e) {
   const m = e.modifiers ?? {};
   if (m.platform || m.control || m.alt) return null;
+  if (e.key_char === "/") return "/"; // shift-7 on a German keyboard
   if (m.shift && e.key === "/") return "?";
   return m.shift && /^[a-z]$/.test(e.key) ? e.key.toUpperCase() : e.key;
 }

@@ -152,6 +152,7 @@ export default class GitList extends View {
     input.on("submit", (_e, cx) => this.commit(cx));
     input.on("focus", (_e, cx) => {
       this.typing = true;
+      if (this.work) this.work.typing = false; // the keys left the search's query
       // `c`, or a click into it while the app's focus is on this pane: it
       // has both. Else (another pane has the app's focus) the app's focus
       // comes here too, then the message gets the keys again.
