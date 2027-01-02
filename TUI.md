@@ -164,6 +164,14 @@ covers the usual shape, but if the guess is ever wrong, pin it:
 base = "origin/main"
 ```
 
+That is one base for every repo. For a single branch, `b` in the Herdr app's
+list chooses one, kept in the repo's git config; the TUI uses it too, from
+its next start or commit. Without the app:
+
+```sh
+git config branch.my-branch.gitview-base refs/heads/parent-branch
+```
+
 ## Configuration
 
 `$HERDR_PLUGIN_CONFIG_DIR/config.toml`, usually

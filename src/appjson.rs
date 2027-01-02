@@ -62,10 +62,14 @@
 //!   {label, merge_base}` and has one section (`id: "branch"`). Worktree
 //!   sections, in the order the app lists them: `conflicts`, `changes`,
 //!   `staged` (empty ones left out).
-//!   In branch scope, `--base`/`--merge-base`/`--head` (what the last reply
-//!   said) skip the base detection, a dozen git calls, while HEAD is still
-//!   at `--head`; when it moved (or `--head` is missing), the base is
-//!   resolved again.
+//!   In branch scope the base is the one chosen for the branch (`set-base`;
+//!   then `chosen_base: true`), looked up every time, else the automatic
+//!   one: the config's `base`, else the detected one.
+//!   `--base`/`--merge-base`/`--head` (what the last reply said, when its
+//!   base was automatic) skip the detection, a dozen git calls, while HEAD
+//!   is still at `--head`; when it moved (or `--head` is missing), it's
+//!   detected again. `unusable_base`: the chosen branch's name when it's
+//!   gone or shares no commit with HEAD; `base` is the automatic one.
 //!   - FILE is `{path, orig, kind, letter, add, del, rev}`.
 //!   - `rev` (16 hex digits, opaque) moves when anything the file's diffs
 //!     are made of may have. In worktree scope: what git status says of it
@@ -147,6 +151,14 @@
 //!   `{commits: [{sha, short, subject, author, when, refs}]}`, newest first,
 //!   at most N (200). `--merge-base`: only `SHA..HEAD`. `when`: relative
 //!   (`3 days ago`); `refs`: decorations (`HEAD -> main`, `tag: v1`).
+//! - `bases --repo DIR [--on M]` → `{branch, chosen, bases: [{ref,
+//!   label}]}`: the branches to compare `branch` (the checked-out one, `null`
+//!   when detached) with, local ones first, each group newest commit first;
+//!   `ref` is the full ref, `chosen` the one `set-base` kept (or `null`).
+//! - `set-base --repo DIR --branch B [--base REF] [--on M]` → `{ok}`: B's
+//!   base in branch scope from now on, REF a `ref` from `bases`; without
+//!   `--base`, automatic again. Kept in the repo's git config
+//!   (`branch.<B>.gitview-base`).
 //! - `commit-files --repo DIR --sha SHA [--on M]` → `{files: [FILE]}` (the
 //!   commit vs its first parent).
 //! - `nvim --repo DIR --path P --line N [--tab T] [--space S] [--shown
@@ -289,6 +301,8 @@ fn dispatch(op: &str, a: &Args) -> Result<Value> {
         "unstage" => change_index(a, IndexOp::Unstage),
         "discard" => discard(a),
         "log" => log(a),
+        "bases" => bases(a),
+        "set-base" => set_base(a),
         "commit-files" => commit_files(a),
         "commit" => commit(a),
         "file" => file(a),
@@ -475,6 +489,12 @@ struct StatusOut<'a> {
     scope: Scope,
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<BranchBase>,
+    /// `base` is the chosen one: not to be passed back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    chosen_base: bool,
+    /// The chosen base that couldn't be used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unusable_base: Option<String>,
     sections: Vec<SectionOut<'a>>,
     editor: &'a [String],
     ignored_dirs: &'a [PathBuf],
@@ -544,30 +564,30 @@ fn status(a: &Args) -> Result<Value> {
         if head.is_none() {
             bail!("{NO_COMMITS}, so no branch to compare with its base");
         }
-        // The caller may pass back the base it got last time: base detection
-        // costs a dozen git calls, too many for every poll. It holds only
-        // while HEAD is where it was resolved for: after a rebase or a merge
-        // of the base, it's resolved again (the TUI's HeadMoved).
+        // The caller may pass back the automatic base it got last time:
+        // detecting it costs a dozen git calls, too many for every poll. It
+        // holds only while HEAD is where it was resolved for: after a rebase
+        // or a merge of the base, it's resolved again (the TUI's HeadMoved).
         let given = (a.value("base"), a.value("merge-base"), a.value("head"));
-        let base = match given {
+        let known = match given {
             (Some(label), Some(merge_base), Some(was)) if head.as_deref() == Some(was) => {
-                BranchBase {
-                    label: label.to_string(),
-                    merge_base: merge_base.to_string(),
-                }
+                Some((label.to_string(), merge_base.to_string()))
             }
-            _ => {
-                let (label, merge_base) = repo.resolve_base(&cfg.base)?;
-                BranchBase { label, merge_base }
-            }
+            _ => None,
         };
-        let st = repo.app_branch_status(&base.merge_base, cfg.show_untracked)?;
+        let found = repo.find_base(branch.as_deref(), &cfg.base, known)?;
+        let st = repo.app_branch_status(&found.merge_base, cfg.show_untracked)?;
         return reply(StatusOut {
             root: &repo.root,
             branch,
             head,
             scope: Scope::Branch,
-            base: Some(base.clone()),
+            base: Some(BranchBase {
+                label: found.label,
+                merge_base: found.merge_base,
+            }),
+            chosen_base: found.chosen,
+            unusable_base: found.unusable,
             sections: vec![SectionOut::of(Section::Flat, &st)],
             editor: &cfg.editor,
             ignored_dirs: &st.ignored_dirs,
@@ -586,11 +606,30 @@ fn status(a: &Args) -> Result<Value> {
         head: st.head.clone(),
         scope: Scope::Worktree,
         base: None,
+        chosen_base: false,
+        unusable_base: None,
         sections,
         editor: &cfg.editor,
         ignored_dirs: &st.ignored_dirs,
         ignore_submodules: st.skipped_submodules,
     })
+}
+
+/// The branches to choose a base from.
+fn bases(a: &Args) -> Result<Value> {
+    let choices = a.repo()?.base_choices()?;
+    let bases: Vec<Value> = choices
+        .refs
+        .iter()
+        .map(|r| json!({ "ref": r, "label": crate::git::branch_label(r) }))
+        .collect();
+    Ok(json!({ "branch": choices.branch, "chosen": choices.chosen, "bases": bases }))
+}
+
+fn set_base(a: &Args) -> Result<Value> {
+    let branch = a.value("branch").context("set-base: --branch")?;
+    a.repo()?.choose_base(branch, a.value("base"))?;
+    Ok(json!({ "ok": true }))
 }
 
 fn letter(kind: ChangeKind) -> &'static str {

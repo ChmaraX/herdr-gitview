@@ -65,7 +65,10 @@ pub fn run() -> Result<()> {
     }
     // Connect to the preview in the background so a slow/absent preview
     // never blanks or blocks the list UI; the Conn arrives as an event.
-    if session::spawn_connector(&tx, socket, Duration::from_secs(10)) {
+    // What startup had to say (a base it couldn't use) stays readable.
+    if session::spawn_connector(&tx, socket, Duration::from_secs(10))
+        && session.app.active_status().is_none()
+    {
         session.app.set_status("connecting…");
     }
 
