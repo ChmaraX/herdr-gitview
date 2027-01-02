@@ -200,7 +200,9 @@ step "stage / unstage / discard: keys and buttons, list and pane"
 do_ gitview.click:config.toml
 do_ gitview.key:s
 expect 'git -C "$S" status --short | grep -q "^M  config.toml"' "list s stages the file"
-expect '[ "$(view_of $TAB cached)" = true ] && [ "$(view_of $TAB scope)" = staged ]' "the pane follows it into staged changes"
+expect '[ "$(view_of $TAB path)" != config.toml ] && [ "$(view_of $TAB scope)" = uncommitted ]' "the pane goes on to the next unstaged file"
+do_ gitview.click:config.toml
+expect '[ "$(view_of $TAB path)" = config.toml ] && [ "$(view_of $TAB scope)" = staged ]' "a click on the staged file shows its staged diff"
 do_ gitview-diff.key:u
 expect 'git -C "$S" status --short | grep -q "^ M config.toml"' "pane u unstages it"
 do_ gitview-diff.key:s
@@ -242,13 +244,14 @@ do_ gitview.button:stage:section:changes
 expect '[ -n "$(staged)" ] && [ -z "$(git -C "$S" diff --name-only)" ]' "the changes section's + stages all"
 do_ gitview.button:unstage:section:staged
 
-step "s then J in the pane: on to the next file"
+step "s in the pane: on to the next unstaged file, and J from there"
 do_ gitview.click:src/app/a.rs
 expect '[ "$(view_of $TAB path)" = src/app/a.rs ]' "src/app/a.rs in the pane"
 do_ gitview-diff.key:s
-expect '[ "$(view_of $TAB section)" = staged ]' "pane s: it shows where the file went (staged)"
+expect '[ "$(view_of $TAB section)" = changes ] && [ "$(view_of $TAB path)" != src/app/a.rs ]' "pane s: it shows the next unstaged file"
+NEXT=$(view_of $TAB path)
 do_ gitview-diff.key:J
-expect '[ "$(view_of $TAB path)" != src/app/a.rs ] && [ -n "$(view_of $TAB path)" ]' "J goes on to the next file ($(view_of $TAB path)), not \"last file\""
+expect '[ "$(view_of $TAB path)" != "$NEXT" ] && [ -n "$(view_of $TAB path)" ]' "J goes on from there ($(view_of $TAB path)), not \"last file\""
 git -C "$S" reset -q -- src/app/a.rs
 
 step "discard from changes keeps a partly staged file's staged part"

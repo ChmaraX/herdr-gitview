@@ -367,6 +367,25 @@ fn a_folder_in_merge_conflicts_stages_the_conflicts_not_the_changes_under_it() {
     assert_eq!(section(&status, "changes"), ["dir/plain.txt"], "left alone");
 }
 
+/// The app lists the sections as they come: what's left to review, then
+/// what's staged.
+#[test]
+fn status_lists_conflicts_then_changes_then_staged() {
+    let repo = fixture("json-order");
+    conflicted(&repo.dir);
+    write(&repo.dir, "ready.txt", "ready\n");
+    write(&repo.dir, "later.txt", "later\n");
+    gv(&repo.dir, &["stage", "--", "ready.txt"]);
+    let status = gv(&repo.dir, &["status"]);
+    let ids: Vec<&str> = status["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["conflicts", "changes", "staged"]);
+}
+
 #[test]
 fn discard_from_changes_keeps_the_staged_part_of_a_partly_staged_file() {
     let repo = fixture("json-partial");

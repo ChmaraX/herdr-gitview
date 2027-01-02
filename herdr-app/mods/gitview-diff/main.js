@@ -39,7 +39,7 @@ import { VIM_KEYS, Vim } from "./vim.js";
 const EMPTY = { rows: [] };
 // One column's width (px) before the probe measures it (JetBrains Mono at
 // 12 px); replaced by the measured value on the first draw.
-const COL_FALLBACK = 7;
+const COL_FALLBACK = 7.2;
 // Room after the widest line, in columns (the sideways range's "+ pad").
 const PAD_COLS = 2;
 
@@ -756,6 +756,7 @@ export default class GitDiff extends View {
       composer: this.composer,
       pending: this.pendingNote,
       uiFont: settings().ui_font ?? "Geist",
+      columnWidth: this.col,
       // Sideways scrolling: how far the text is pushed left (the tint,
       // selection and cursor bar stay in the visible width).
       offsetX: this.scroll.left,

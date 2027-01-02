@@ -299,7 +299,10 @@ export default class GitList extends View {
       return answer(tab, a.seq, row ? null : a.op === "next" ? "last file" : "first file");
     }
     if (!["stage", "unstage", "discard"].includes(a.op) || !v || v.commit) return answer(tab, a.seq);
-    this.act([a.op, "--section", v.section, "--", v.path], { root: v.root, on: v.on }, cx, { tab, seq: a.seq });
+    // Staging goes on from the pane's file, also with its folder selected.
+    const row = a.op === "stage" ? this.work?.findFile(v.path, v.section) : null;
+    if (row) this.work.select(row);
+    this.act(a.op, v.section, [v.path], { root: v.root, on: v.on }, cx, { tab, seq: a.seq });
     if (a.op === "discard") this.confirmClosing(); // the pane's confirm
   }
 
@@ -669,9 +672,8 @@ export default class GitList extends View {
   // After a new status: when the file the pane shows went from where it
   // was (staged, unstaged, discarded, committed: here, from the pane or
   // anywhere), the pane shows where the list's selection went
-  // (FileList.update: the same file in its new section, else the file now
-  // where it was), else nothing. A list with nothing selected takes the
-  // pane's file as its selection.
+  // (goOn, FileList.update), else nothing. A list with nothing selected
+  // takes the pane's file as its selection.
   followSelection() {
     const tab = this.tab();
     const work = this.work;
@@ -856,7 +858,7 @@ export default class GitList extends View {
     if (!allowed(op, section)) return this.flash.set(`can't ${op} in ${row.section.title}`);
     const paths = list.filesOf(row);
     if (!paths.length) return;
-    if (op !== "discard") return this.act([op, "--section", section, "--", ...paths], list.where, cx);
+    if (op !== "discard") return this.act(op, section, paths, list.where, cx);
     const what = row.kind === "header" ? `All ${paths.length} changed files` : row.kind === "dir" ? `All ${paths.length} changed files in ${row.path}` : row.file.path;
     confirmDiscard("gitview", what, { where: list.where, paths, section });
   }
@@ -864,7 +866,7 @@ export default class GitList extends View {
   discardConfirmed(command, cx) {
     const p = takeDiscard("gitview", command);
     if (!p) return;
-    this.act(["discard", "--section", p.section, "--", ...p.paths], p.where, cx);
+    this.act("discard", p.section, p.paths, p.where, cx);
     this.confirmClosing();
   }
 
@@ -878,21 +880,41 @@ export default class GitList extends View {
     this.reviveAt = { due: at + 1500, before: at + 1000 };
   }
 
+  // Staging `paths` from here, with the selection or the pane's file among
+  // them: on to the next unstaged file, its diff too. At once, not after the
+  // op, so a second `s` is the next file's. Returns the way back, for an op
+  // that failed. (Staged elsewhere, by an agent's git add: the selection
+  // stays on the file.)
+  goOn(section, paths, cx) {
+    const work = MODES[this.mode].actsOnWork ? this.work : null;
+    const was = work?.row();
+    const view = liveView(viewIn(this.tab()));
+    const all = (id, files) => id === section && files.every((p) => paths.includes(p));
+    const leaves = (was && all(was.section.id, work.filesOf(was))) || (view && all(view.section, [view.path]));
+    const next = leaves ? work?.nextUnstaged(section, paths) : null;
+    if (!next) return () => {};
+    const go = (row) => this.select(row, cx, { open: false, browse: false });
+    go(next);
+    return () => { if (was && this.list() === work && work.isSelected(next)) go(was); };
+  }
+
   // One op on the repo the list came from, then a refresh.
   // `asked`: {tab, seq}: the pane's ask, answered when the status after
   // the op has been shown.
-  act(args, where, cx, asked = null) {
+  act(op, section, paths, where, cx, asked = null) {
     // Its own watch batch can come before the op's reply: from now on.
-    this.ownOp = { at: Date.now() + 60000, paths: args.slice(args.indexOf("--") + 1) };
+    this.ownOp = { at: Date.now() + 60000, paths };
     this.acting = asked;
     const tv = this.cur;
-    this.loads.run(cx, args[0], async (cx) => {
+    const goBack = op === "stage" ? this.goOn(section, paths, cx) : null;
+    this.loads.run(cx, op, async (cx) => {
       try {
         // (Another git briefly holding the index: the engine tries again.)
-        await gv([args[0], "--repo", where.root, "--root", ...onArgs(where.on), ...args.slice(1)]);
+        await gv([op, "--repo", where.root, "--root", ...onArgs(where.on), "--section", section, "--", ...paths]);
       } catch (e) {
-        event("list", { opFailed: args[0], error: message(e) });
+        event("list", { opFailed: op, error: message(e) });
         notify({ title: "gitview", body: message(e), level: "error" });
+        if (goBack) this.within(tv, goBack);
         if (asked) answer(asked.tab, asked.seq);
         this.acting = null;
         this.ownOp = null;
