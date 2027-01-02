@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0](https://github.com/ChmaraX/herdr-gitview/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### Features
+
+* **app:** choose the base branch for "vs base" with b ([#64](https://github.com/ChmaraX/herdr-gitview/issues/64)) ([ba73e8e](https://github.com/ChmaraX/herdr-gitview/commit/ba73e8ef9eb1b709de8e23937c39e5eff447b0b0))
+* **app:** search changed files and history with / ([#59](https://github.com/ChmaraX/herdr-gitview/issues/59)) ([f32ace5](https://github.com/ChmaraX/herdr-gitview/commit/f32ace59692eadbeefc23ee111a83d728e3a5aae))
+* **app:** side by side diff and a fold toggle ([#60](https://github.com/ChmaraX/herdr-gitview/issues/60)) ([39434ce](https://github.com/ChmaraX/herdr-gitview/commit/39434cee5175736fa6770671dbc49be06a321439))
+* **app:** unstaged files first, and staging goes on to the next one ([#63](https://github.com/ChmaraX/herdr-gitview/issues/63)) ([980424e](https://github.com/ChmaraX/herdr-gitview/commit/980424e2a8013c5cfae683d60fb488b7c14dd7fe)), closes [#43](https://github.com/ChmaraX/herdr-gitview/issues/43)
+* **tui:** choose the base branch for "vs base" with b ([#65](https://github.com/ChmaraX/herdr-gitview/issues/65)) ([af1b5fb](https://github.com/ChmaraX/herdr-gitview/commit/af1b5fb970412d388a42a934d26cd594285d67b4))
+
+
+### Bug Fixes
+
+* **app:** don't refresh on git fsmonitor's cookie files ([#61](https://github.com/ChmaraX/herdr-gitview/issues/61)) ([660a1db](https://github.com/ChmaraX/herdr-gitview/commit/660a1dbe408d513a8ee7e7331579fd5fe6fa70b6))
+* **gitview:** keep diff columns aligned across syntax highlights ([#57](https://github.com/ChmaraX/herdr-gitview/issues/57)) ([51fac46](https://github.com/ChmaraX/herdr-gitview/commit/51fac46ceaccc52c31c07a35b409da70bba2b9f8))
+
 ## [0.7.0](https://github.com/ChmaraX/herdr-gitview/compare/v0.6.0...v0.7.0) (2026-12-07)
 
 
