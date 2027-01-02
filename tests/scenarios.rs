@@ -47,7 +47,7 @@ impl preview::EditorHost for RecordingEditor {
 
 /// How long nothing must move for the panes to count as settled: longer
 /// than one git call takes, which on Windows (a process start costs tens of
-/// ms) is longer.
+/// ms) is longer. Finding a base is a chain of them: `pump` waits for its end.
 const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 600 } else { 150 });
 
 /// Both panes, wired and pumpable.
@@ -131,7 +131,8 @@ impl World {
     }
 
     /// Drain both event channels + run both ticks until nothing moves for a
-    /// quiet window (worker threads deliver asynchronously), with a deadline.
+    /// quiet window (worker threads deliver asynchronously) and no base is
+    /// being resolved, with a deadline.
     fn pump(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut quiet_since = Instant::now();
@@ -148,7 +149,7 @@ impl World {
             self.list.tick();
             self.preview.tick();
 
-            if moved {
+            if moved || self.list.app.base_job != list::app::BaseJob::Idle {
                 quiet_since = Instant::now();
             } else if quiet_since.elapsed() > QUIET {
                 return; // quiescent
