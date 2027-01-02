@@ -372,19 +372,22 @@ function composer(ctx) {
 }
 
 // Anchor on the new side when present; deletion-only selections use the
-// old side. Never mix the two coordinate systems in one range.
+// old side, and so do removed lines selected on the old half (`oldHalf`,
+// side by side). Never mix the two coordinate systems in one range.
 // Include the TUI's snippet (marker + text, at most 40 lines).
-export function noteRange(diff, a, b) {
+export function noteRange(diff, a, b, oldHalf = false) {
   const nums = { new: [], old: [] };
+  let removed = false;
   let snippet = "";
   for (let i = a; i <= b; i++) {
     const r = diff.rows[i];
     if (!r || r.k === "fold") continue;
+    if (r.k === "del") removed = true;
     if (r.n > 0) nums.new.push(r.n);
     if (r.o > 0) nums.old.push(r.o);
     if (r.m && snippet.split("\n").length <= 40) snippet += `${r.m}\n`;
   }
-  const side = nums.new.length ? "new" : "old";
+  const side = nums.new.length && !(oldHalf && removed) ? "new" : "old";
   const real = nums[side];
   if (!real.length) return null;
   return { side, start: Math.min(...real), end: Math.max(...real), snippet };

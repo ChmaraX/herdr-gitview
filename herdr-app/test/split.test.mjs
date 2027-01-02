@@ -105,6 +105,74 @@ test("side by side: G goes to the last drawn line", () => {
   assert.equal(v.cursor, 0);
 });
 
+test("side by side: a note on lines of the left half is on the old side; e and d find it from the right", () => {
+  const v = pane();
+  setSplit(true);
+  Object.assign(v, { focusHere() {}, flash: { set(m) { assert.fail(m); }, clear() {} }, composer: { set_value() {}, focus() {} } });
+  const cx = { notify() {} };
+  const notes = () => world.shared["gitview.notes"]?.[v.notesKey()] ?? [];
+  v.down(1, { click_count: 1, modifiers: {} }, cx, "left");
+  v.over(3, cx);
+  v.up(cx);
+  v.annotate();
+  v.saveNote("why?", cx);
+  assert.deepEqual(notes().map((n) => [n.side, n.start, n.end]), [["old", 1, 3]]);
+  Object.assign(v, { side: "right", cursor: 6 }); // faces old 3
+  assert.equal(v.editNote(), true);
+  v.saveNote("why not?", cx);
+  assert.equal(notes()[0].text, "why not?");
+  v.cursor = 6;
+  v.deleteNote();
+  assert.deepEqual(notes(), []);
+  // An unchanged line alone is the same on both: the new side, as in unified.
+  Object.assign(v, { side: "left", cursor: 7 });
+  v.annotate();
+  assert.deepEqual([v.pendingNote.side, v.pendingNote.start], ["new", 4]);
+});
+
+test("side by side: vim's ]c and [c go by drawn line, on the half in use", () => {
+  const v = pane();
+  world.shared["gitview.vim"] = true;
+  v.vimWas = true;
+  setSplit(true);
+  v.type("]", "c");
+  assert.equal(v.cursor, 5);
+  v.type("[", "c");
+  assert.equal(v.cursor, 5);
+  assert.equal(v.said, "no earlier change");
+  v.type("]", "c");
+  assert.equal(v.cursor, 8);
+  v.type("[", "c");
+  assert.equal(v.cursor, 5);
+  // A count from the first line of a later block with both sides.
+  v.diff = { rows: [row("del", 1), row("ctx", 2, 1), row("del", 3), row("ctx", 4, 2), row("del", 5), row("add", null, 3)] };
+  v.cursor = 5;
+  v.type("2", "[", "c");
+  assert.equal(v.cursor, 0);
+});
+
+test("side by side: a selection taken further by a vim jump keeps the cursor on its half", () => {
+  const v = pane();
+  world.shared["gitview.vim"] = true;
+  v.vimWas = true;
+  setSplit(true);
+  const code = (k, o, n, text) => ({ ...row(k, o, n), m: ` ${text}` });
+  //                     0 unchanged              1, 2 removed                                       3, 4 added
+  v.diff = { rows: [code("ctx", 1, 1, "top"), code("del", 2, null, "foo"), code("del", 3, null, "bar"), code("add", null, 2, "baz"), code("add", null, 3, "foo")] };
+  v.cursor = 0;
+  v.type("v", "/", "f", "o", "o", "enter");
+  assert.equal(v.cursor, 4); // not the removed foo, on the other half
+  assert.deepEqual(v.selection(), [0, 3, 4]);
+  v.type("N");
+  assert.equal(v.cursor, 4); // the only match on this half
+  // A line number only the other half has.
+  v.type("escape");
+  v.diff = { rows: [code("ctx", 1, 1, "top"), code("del", 2, null, "a"), code("ctx", 3, 2, "end")] };
+  Object.assign(v, { side: "left", cursor: 0 });
+  v.type("v", "2", "G");
+  assert.ok(v.selection().includes(v.cursor));
+});
+
 test("vim's counts and ctrl-d move by line too", () => {
   const v = pane();
   world.shared["gitview.vim"] = true;

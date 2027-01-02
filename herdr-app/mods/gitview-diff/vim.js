@@ -67,8 +67,9 @@ export function nextChange(rows, from, dir) {
 const code = (r) => (r.k === "fold" ? null : (r.m ?? "").slice(1));
 
 // The next row (dir 1, -1) after `from` whose code holds `query`, wrapping;
-// smart case (any capital: case-sensitive). -1 when none does.
-export function searchRows(rows, query, from, dir) {
+// smart case (any capital: case-sensitive); `can(i)`: the rows it may stop
+// on. -1 when none does.
+export function searchRows(rows, query, from, dir, can = () => true) {
   if (!query || !rows.length) return -1;
   const exact = query !== query.toLowerCase();
   const holds = (r) => {
@@ -77,7 +78,7 @@ export function searchRows(rows, query, from, dir) {
   };
   for (let step = 1; step <= rows.length; step++) {
     const i = (((from + dir * step) % rows.length) + rows.length) % rows.length;
-    if (holds(rows[i])) return i;
+    if (can(i) && holds(rows[i])) return i;
   }
   return -1;
 }
@@ -105,7 +106,7 @@ const typed = (e, k) => e.key_char ?? (k === "space" ? " " : k?.length === 1 ? c
 
 // The bundle's key state for one pane. `key(v, e, k, cx)` answers true when
 // it took the key; `v` is the pane (main.js): rows, cursor, line(delta),
-// step(delta), lineNo(row), page(), scroll, display, selection() (row
+// step(delta), lineNo(row), rowAt(line), page(), scroll, display, selection() (row
 // indexes), inPreview(), ready(), and say(text): a message in the footer for
 // a moment.
 export class Vim {
@@ -187,12 +188,15 @@ export class Vim {
     if ((first === "]" || first === "[") && ch === "c") {
       let at = v.cursor;
       for (let i = 0; i < (count ?? 1); i++) {
-        const next = nextChange(v.diff.rows, at, first === "]" ? 1 : -1);
+        const dir = first === "]" ? 1 : -1;
+        let next = nextChange(v.diff.rows, at, dir);
+        // Side by side, the change's first removed row may face the cursor.
+        if (next >= 0 && v.lineNo(next) === v.lineNo(v.cursor)) next = nextChange(v.diff.rows, next, dir);
         if (next < 0) break;
         at = next;
       }
       if (at === v.cursor) v.say(first === "]" ? "no later change" : "no earlier change");
-      else v.line(at - v.cursor);
+      else v.step(v.lineNo(at) - v.lineNo(v.cursor));
       return true;
     }
     if (first === "z" && (ch === "z" || ch === "t" || ch === "b")) return this.place(v, ch), true;
@@ -237,7 +241,9 @@ export class Vim {
 
   find(v, dir) {
     if (!this.query) return v.say("no search yet: /text");
-    const at = searchRows(v.diff.rows, this.query, v.cursor, dir);
+    // Side by side a selection is one half's: only matches on that half.
+    const can = (i) => v.anchor === null || v.rowAt(v.lineNo(i)) === i;
+    const at = searchRows(v.diff.rows, this.query, v.cursor, dir, can);
     if (at < 0) return v.say(`not found: ${this.query}`);
     v.line(at - v.cursor);
   }

@@ -378,6 +378,8 @@ export default class GitDiff extends View {
     if (!n) return;
     this.cursorMoved = true;
     this.cursor = Math.min(n - 1, Math.max(0, this.cursor + delta));
+    // Side by side a selection is one half's: the cursor stays on it.
+    if (this.anchor !== null) this.cursor = this.rowAt(this.lineNo(this.cursor));
     this.pendingReveal = { row: this.cursor, margin: diffs.ROW * 2 };
     this.publishCursor();
   }
@@ -394,14 +396,19 @@ export default class GitDiff extends View {
     return this.pairs()?.lineOf[i] ?? i;
   }
 
-  // The row of a drawn line: side by side the one on the half in use (while
-  // selecting, the half the selection began on), else the only one it has.
+  // Side by side, the half in use: while selecting, the one the selection
+  // began on.
+  half() {
+    const began = this.diff.rows[this.anchor]?.k;
+    return began === "del" ? "left" : began === "add" ? "right" : this.side;
+  }
+
+  // The row of a drawn line: side by side the one on the half in use, else
+  // the only one it has.
   rowAt(line) {
     const pair = this.pairs()?.lines[line];
     if (!pair) return line;
-    const began = this.diff.rows[this.anchor]?.k;
-    const half = began === "del" ? "left" : began === "add" ? "right" : this.side;
-    return half === "left" ? pair.left ?? pair.right : pair.right ?? pair.left;
+    return this.half() === "left" ? pair.left ?? pair.right : pair.right ?? pair.left;
   }
 
   // j/k, pages, top and bottom: by drawn line.
@@ -539,7 +546,7 @@ export default class GitDiff extends View {
     if (!v) return;
     if (this.inPreview()) return this.flash.set("notes work in Diff: m switches");
     const selected = this.selection() ?? [this.cursor];
-    const range = diffs.noteRange({ rows: selected.map((i) => this.diff.rows[i]) }, 0, selected.length - 1);
+    const range = diffs.noteRange({ rows: selected.map((i) => this.diff.rows[i]) }, 0, selected.length - 1, splitOn() && this.half() === "left");
     const after = selected.at(-1);
     if (!range) return this.flash.set("select some code to note (v or drag)");
     // Where it's written: which revision its lines count (shared.js linesOf).
@@ -550,12 +557,17 @@ export default class GitDiff extends View {
   }
 
   // The note on the cursor's line whose card shows here (the first of
-  // several); null in Preview and before this file's diff is the one shown.
+  // several; side by side, the cursor's half before the other one); null in
+  // Preview and before this file's diff is the one shown.
   noteAtCursor() {
     const row = this.diff?.rows?.[this.cursor];
     const key = this.notesKey();
     if (!row || !key || this.inPreview() || !this.ready()) return null;
-    return notesForView(key, this.view).find((n) => diffs.lineOn(row, n) >= n.start && diffs.lineOn(row, n) <= n.end && this.noteRow(n) >= 0) ?? null;
+    const notes = notesForView(key, this.view).filter((n) => this.noteRow(n) >= 0);
+    const on = (r) => notes.find((n) => diffs.lineOn(r, n) >= n.start && diffs.lineOn(r, n) <= n.end);
+    const { left, right } = this.pairs()?.lines[this.lineNo(this.cursor)] ?? {};
+    const facing = this.diff.rows[left === this.cursor ? right : left];
+    return on(row) ?? (facing && on(facing)) ?? null;
   }
 
   // The row a note's card follows, -1 when this diff doesn't have it.
