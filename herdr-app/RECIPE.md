@@ -51,7 +51,10 @@ of it out and brings back the stock Changes panel.
   rows (chevron, folder icon, file count), a folder holding one folder folded
   into it.
 - **The commit row** (uncommitted view): a message box that grows to 8 lines
-  and a button: "Commit staged", or "Commit all" with nothing staged.
+  and a button: "Commit staged", or "Commit all" with nothing staged (under
+  320px just "Commit"). While a search filters the list it says how many
+  files the commit takes, hidden ones too: "Commit 3 staged", "Commit all 6",
+  "Commit 6".
 - **The footer**: the view's most useful keys as keycaps (`[s] stage [u]
   unstage [⏎] nvim …`) and a `?` keycap for the keys card; a message replaces
   them for 5s. The commit row and the footer stay at the panel's bottom,
@@ -110,8 +113,16 @@ of it out and brings back the stock Changes panel.
   uncommitted or vs base; `b` choose the base branch (kept per branch, in
   the repo's git config; "Automatic" goes back); `l` history; `n` notes; `p` send notes; `c` the
   commit message (enter commits, shift-enter a new line, esc leaves it);
-  `g`/`G` first and last; `r` refresh; `?` all keys. Chords with cmd, ctrl
-  or alt are left to the app.
+  `g`/`G` first and last; `r` refresh; `/` search; `?` all keys. Chords with
+  cmd, ctrl or alt are left to the app.
+- **Search** (`/`, `search.js`): in the changed files and a commit's files
+  (by path) and in the history (by subject, author, refs and the sha's start; the newest
+  5,000 commits). It filters as you type: every word must match, in any
+  case. `enter` keeps the filter and gives the keys back (in the files it
+  shows the found one), the up and down arrows move while typing, `esc`
+  ends it. A section or a folder then stands for the files it lists: its buttons act on those only. `w`
+  keeps the filter; going to a note in a file it leaves out ends it. Folders
+  folded during a search are folded for that query only.
 - **Diff pane keys**: `j`/`k`, page keys, `g`/`G`, the wheel and clicks move
   the cursor; `v` or a drag selects; `a` writes a note on the selection; on
   a note's lines `e` edits it and `d` deletes it; `s`/`u`/`x` act on the

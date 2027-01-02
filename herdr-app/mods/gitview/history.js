@@ -1,14 +1,20 @@
 // The history view: its commits (from `json log`), the selection, the
-// "branch only" filter, and how a commit row draws: the subject over
-// "sha · when · author", refs (branches, tags) as small pills.
+// "branch only" filter, the search (`/`), and how a commit row draws: the
+// subject over "sha · when · author", refs (branches, tags) as small pills.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { gv, onArgs } from "./engine.js";
 import { FileList } from "./filelist.js";
+import { matcher, searchKey } from "./search.js";
 import { treeMode } from "./shared.js";
 
 export const COMMIT_ROW = 44;
+
+const LIMIT = 200;
+// the search looks in the newest 5000 commits, in memory; `git log
+// --grep` in the engine if a repo needs older ones.
+const SEARCH_LIMIT = 5000;
 
 export class History {
   // filter: only the branch's own commits (merge-base..HEAD).
@@ -17,23 +23,65 @@ export class History {
     this.selected = 0;
     this.filter = filter;
     this.loading = false;
+    this.query = ""; // the search: only commits with every word of it show
+    this.typing = false; // the keys go to the query
+    this.limit = LIMIT; // how many commits a load asks for
+    this.loadedLimit = 0; // how many the last one that worked asked for
+    this.loadSeq = 0;
+  }
+
+  // The commits the view shows: all, or the ones the search finds in the
+  // subject, author, refs or the start of the sha, in any case.
+  shown() {
+    if (!this.query.trim()) return this.commits;
+    const hit = this.found;
+    if (hit?.commits === this.commits && hit.query === this.query) return hit.list;
+    const matches = matcher(this.query);
+    const list = this.commits.filter((c) => matches([c.subject, c.author, ...(c.refs ?? [])].join("\n"), c.sha));
+    this.found = { commits: this.commits, query: this.query, list };
+    return list;
+  }
+
+  // What a search with no match says: with as many commits as were asked for,
+  // there may be older ones it didn't look in.
+  notFound() {
+    const n = this.commits.length;
+    return n && n === this.loadedLimit ? `No commit found in the newest ${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` : "No commit found";
+  }
+
+  search(query) {
+    this.query = query;
+    this.selected = 0;
+  }
+
+  // Every commit again, still on the one that was selected.
+  endSearch() {
+    const at = this.commits.indexOf(this.current());
+    this.typing = false;
+    this.query = "";
+    this.selected = Math.max(0, at);
   }
 
   // where: the working tree's {root, on, base}.
   async load(where) {
+    const seq = ++this.loadSeq; // a newer load (the search's) started: this one's reply is dropped
     this.loading = true;
+    const limit = this.limit;
     try {
-      const args = ["log", "--repo", where.root, "--root", "--limit", "200", ...onArgs(where.on)];
+      const args = ["log", "--repo", where.root, "--root", "--limit", String(limit), ...onArgs(where.on)];
       if (this.filter) {
         let base = where.base?.merge_base;
         if (!base) base = (await gv(["status", "--repo", where.root, "--scope", "branch", ...onArgs(where.on)])).base?.merge_base;
         if (base) args.push("--merge-base", base);
         else this.filter = false;
       }
-      this.commits = (await gv(args)).commits ?? [];
-      this.selected = Math.min(this.selected, Math.max(0, this.commits.length - 1));
+      const commits = (await gv(args)).commits ?? [];
+      if (seq !== this.loadSeq) return;
+      this.commits = commits;
+      this.loadedLimit = limit;
+      this.selected = Math.min(this.selected, Math.max(0, this.shown().length - 1));
     } finally {
-      this.loading = false;
+      if (seq === this.loadSeq) this.loading = false;
     }
   }
 
@@ -43,12 +91,12 @@ export class History {
   }
 
   move(delta) {
-    const n = this.commits.length;
+    const n = this.shown().length;
     if (n) this.selected = Math.min(n - 1, Math.max(0, this.selected + delta));
   }
 
   current() {
-    return this.commits[this.selected] ?? null;
+    return this.shown()[this.selected] ?? null;
   }
 }
 
@@ -73,6 +121,28 @@ export function logMove(v, delta) {
   v.history.move(delta);
   v.reveal(v.history.selected, { margin: COMMIT_ROW });
 }
+
+// `/`: the keys go to the query. The older commits load too, unless they
+// have or are on their way (a load that failed is tried again).
+export function startSearch(v, cx) {
+  const h = v.history;
+  h.typing = true;
+  if (h.loadedLimit === SEARCH_LIMIT || (h.loading && h.limit === SEARCH_LIMIT)) return;
+  h.limit = SEARCH_LIMIT;
+  loadLog(v, cx);
+}
+
+export function endSearch(v) {
+  v.history.endSearch();
+  v.reveal(v.history.selected, { center: true });
+}
+
+// A key while the query is typed: enter keeps what it found, esc drops it.
+export const logSearchKey = (v, e) => searchKey(v.history, e, {
+  move: (delta) => logMove(v, delta),
+  end: () => endSearch(v),
+  typed: () => v.reveal(0, { margin: COMMIT_ROW }),
+});
 
 // A commit's files, as a file list of their own; the first one's diff shows.
 export function openCommit(v, c, cx, target = null) {

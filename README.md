@@ -128,6 +128,7 @@ The footer shows the keys that work right now; `?` lists them all.
 | `w` | list | Uncommitted or vs the base branch |
 | `b` | list | Choose the base branch |
 | `l` / `n` | list | History / notes |
+| `/` | list, history | Search the changed files or a commit's files by path, or the newest 5,000 commits by subject, author, sha or ref (`enter` keeps the filter, `esc` ends it) |
 | `J` / `K` | diff | Next / previous file |
 | `v`, `a` | diff | Select lines, write a note |
 | `e`, `d` | diff | On a note's lines: edit it, delete it |
