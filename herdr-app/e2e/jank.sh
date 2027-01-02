@@ -146,6 +146,8 @@ act j3 3 'do_ gitview.key:j; sleep 0.15; do_ gitview.key:j; sleep 0.15; do_ gitv
 do_ gitview.click:src/lib.rs
 sleep 1
 act stage 3 'do_ gitview.key:s'
+do_ gitview.click:src/lib.rs
+sleep 1
 act unstage 3 'do_ gitview.key:u'
 act discard 3 'do_ gitview.button:discard:untracked-3.txt; sleep 0.6; confirm_discard gitview'
 do_ gitview.click:src/lib.rs
