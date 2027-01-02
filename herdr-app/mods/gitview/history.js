@@ -42,6 +42,13 @@ export class History {
     return list;
   }
 
+  // What a search with no match says: with as many commits as were asked for,
+  // there may be older ones it didn't look in.
+  notFound() {
+    const n = this.commits.length;
+    return n && n === this.loadedLimit ? `No commit found in the newest ${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` : "No commit found";
+  }
+
   search(query) {
     this.query = query;
     this.selected = 0;

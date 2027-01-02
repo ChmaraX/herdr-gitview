@@ -1072,7 +1072,7 @@ export default class GitList extends View {
   traceFields() {
     const list = this.list();
     const body = this.mode === "log"
-      ? (this.history.commits.length ? "content" : this.history.loading ? (this.loads.shown() ? "loading-text" : "blank") : "empty-state")
+      ? (this.history.shown().length ? "content" : this.history.loading ? (this.loads.shown() ? "loading-text" : "blank") : "empty-state")
       : this.mode === "notes" ? (this.notes().length ? "content" : "empty-state")
       : list?.rows.length ? "content" : list ? "empty-state" : this.loads.busy() ? "loading-text" : "empty-state";
     return {

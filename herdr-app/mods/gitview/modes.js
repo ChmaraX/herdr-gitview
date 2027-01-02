@@ -47,13 +47,15 @@ const withSearch = (header, bar) => v_flex().flex_none().child(header).children(
 // ---- a file list's search (`/`): the changed files, a commit's ----
 const startFileSearch = (v) => { const list = v.list(); if (list) list.typing = true; };
 
-// Every file again, on the one the diff pane shows.
-function endFileSearch(v) {
+// Every file again, on the one the diff pane shows; a pane left with none (the
+// last match was committed or discarded) shows the selected one.
+function endFileSearch(v, cx) {
   const list = v.list();
   list.typing = false;
   list.search("");
   const row = v.shownRow();
   if (row) list.select(row);
+  else v.select(list.row(), cx, { open: false, browse: false });
   v.reveal(list.selectedIndex(), { center: true });
 }
 
@@ -62,13 +64,13 @@ function fileSearchKey(v, e, cx) {
   const list = v.list();
   if (!list?.typing) {
     if (!list?.query || e.key !== "escape") return null;
-    endFileSearch(v);
+    endFileSearch(v, cx);
     return true;
   }
   return searchKey(list, e, {
     move: (delta) => v.move(delta, cx),
     enter: () => { const row = list.row(); if (row?.kind === "file") v.select(row, cx); },
-    end: () => endFileSearch(v),
+    end: () => endFileSearch(v, cx),
     typed: () => v.reveal(list.selectedIndex(), { margin: 28 }),
   });
 }
@@ -191,7 +193,7 @@ export const MODES = {
     body: (v, t, focused) => {
       const commits = v.history.shown();
       // "Loading history…" only once it takes a while (the spinner's 250 ms).
-      if (!commits.length) return empty(t, v.history.loading ? (v.loads.shown() ? "Loading history…" : "") : v.history.query ? "No commit found" : "No commits");
+      if (!commits.length) return empty(t, v.history.loading ? (v.loads.shown() ? "Loading history…" : "") : v.history.query ? v.history.notFound() : "No commits");
       v.scroll.measure(padded(commits.map(() => COMMIT_ROW)));
       const ctx = { t, selected: v.history.selected, focused, onClick: (i, cx) => { v.focusHere(cx); v.history.typing = false; v.history.selected = i; openCommit(v, commits[i], cx); cx.notify(); } };
       return v.scroll.view(t, (i) => (i === 0 || i > commits.length ? div().h(6) : commitRow(commits[i - 1], i - 1, ctx)));
